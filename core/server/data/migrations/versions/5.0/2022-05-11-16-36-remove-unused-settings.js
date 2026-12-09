@@ -1,6 +1,10 @@
-const logging = require('@tryghost/logging');
-const {createTransactionalMigration} = require('../../utils');
-
+"use strict";
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
+Object.defineProperty(exports, "__esModule", { value: true });
+const logging_1 = __importDefault(require("@tryghost/logging"));
+const utils_1 = require("../../utils");
 const settingsToRemove = [
     'editor_is_launch_complete',
     'members_free_price_name',
@@ -20,35 +24,24 @@ const settingsToRemove = [
     'newsletter_body_font_category',
     'newsletter_footer_content',
     'oauth_client_id',
-    'oauth_client_secret'
+    'oauth_client_secret',
 ];
-
 // Settings that cannot be removed, but should not be used anymore
 // 'members_monthly_price_id',
 // 'members_yearly_price_id',
 // 'portal_products',
 // 'stripe_plans'
-
-module.exports = createTransactionalMigration(
-    async function up(knex) {
-        const existingSettings = await knex('settings')
-            .whereIn('key', settingsToRemove)
-            .pluck('key');
-
-        const settingsInDatabase = settingsToRemove.filter(s => existingSettings.includes(s));
-        if (settingsInDatabase.length) {
-            logging.info(`Deleting settings: ${settingsInDatabase.join(', ')}`);
-            await knex('settings')
-                .whereIn('key', settingsInDatabase)
-                .del();
-        }
-
-        const settingsNotInDatabase = settingsToRemove.filter(s => !existingSettings.includes(s));
-        if (settingsNotInDatabase.length) {
-            logging.warn(`Unable to delete missing settings: ${settingsNotInDatabase.join(', ')}`);
-        }
-    },
-    async function down() {
-        // no-op: we don't want to recreate these settings without values
+exports.default = (0, utils_1.createTransactionalMigration)(async function up(knex) {
+    const existingSettings = await knex('settings').whereIn('key', settingsToRemove).pluck('key');
+    const settingsInDatabase = settingsToRemove.filter((s) => existingSettings.includes(s));
+    if (settingsInDatabase.length) {
+        logging_1.default.info(`Deleting settings: ${settingsInDatabase.join(', ')}`);
+        await knex('settings').whereIn('key', settingsInDatabase).del();
     }
-);
+    const settingsNotInDatabase = settingsToRemove.filter((s) => !existingSettings.includes(s));
+    if (settingsNotInDatabase.length) {
+        logging_1.default.warn(`Unable to delete missing settings: ${settingsNotInDatabase.join(', ')}`);
+    }
+}, async function down() {
+    // no-op: we don't want to recreate these settings without values
+});

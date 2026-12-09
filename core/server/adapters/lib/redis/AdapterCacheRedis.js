@@ -1,93 +1,160 @@
-const crypto = require('crypto');
-const {CacheBase} = require('@tryghost/adapter-base-cache');
-const errors = require('@tryghost/errors');
-const logging = require('@tryghost/logging');
-const metrics = require('@tryghost/metrics');
-const debug = require('@tryghost/debug')('redis-cache');
-const cacheManager = require('cache-manager');
-const redisStoreFactory = require('./redis-store-factory');
-
+"use strict";
+var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() { return m[k]; } };
+    }
+    Object.defineProperty(o, k2, desc);
+}) : (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    o[k2] = m[k];
+}));
+var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
+    Object.defineProperty(o, "default", { enumerable: true, value: v });
+}) : function(o, v) {
+    o["default"] = v;
+});
+var __importStar = (this && this.__importStar) || (function () {
+    var ownKeys = function(o) {
+        ownKeys = Object.getOwnPropertyNames || function (o) {
+            var ar = [];
+            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
+            return ar;
+        };
+        return ownKeys(o);
+    };
+    return function (mod) {
+        if (mod && mod.__esModule) return mod;
+        var result = {};
+        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
+        __setModuleDefault(result, mod);
+        return result;
+    };
+})();
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
+Object.defineProperty(exports, "__esModule", { value: true });
+const node_crypto_1 = __importDefault(require("node:crypto"));
+const zod_1 = require("zod");
+const adapter_base_cache_1 = require("@tryghost/adapter-base-cache");
+const errors = __importStar(require("@tryghost/errors"));
+const logging_1 = __importDefault(require("@tryghost/logging"));
+const metrics_1 = __importDefault(require("@tryghost/metrics"));
+const debug_1 = __importDefault(require("@tryghost/debug"));
+const cache_manager_1 = __importDefault(require("cache-manager"));
+const redis_1 = require("../../../../shared/config/schema/redis");
+const redis_store_factory_1 = __importDefault(require("./redis-store-factory"));
+const debug = (0, debug_1.default)('redis-cache');
 const PREFIX_HASH_KEY = 'prefix_hash';
-
-class AdapterCacheRedis extends CacheBase {
+const plainObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
+/**
+ * Connection keys come from the shared Redis connection schema, so any other
+ * top-level key passes through to ioredis.
+ */
+const configSchema = redis_1.redisConnection.extend({
+    /** A cache-manager cache to use instead of connecting; tests inject one. */
+    cache: zod_1.z
+        .custom((value) => plainObject(value) &&
+        plainObject(value.store) &&
+        typeof value.store.getClient === 'function', { error: 'Must be a cache-manager cache over a Redis store' })
+        .optional(),
+    /** Default time to live in seconds. */
+    ttl: zod_1.z.number().nonnegative().nullish(),
+    /** Read timeout in milliseconds, after which a read counts as a miss. */
+    getTimeoutMilliseconds: zod_1.z.number().nonnegative().nullish(),
+    /** How far through its ttl an entry is refreshed in the background, from 0 to 1. */
+    refreshAheadFactor: zod_1.z.number().min(0).max(1).nullish(),
+    /** Prefix for every key, e.g. `2368:image-sizes:`. */
+    keyPrefix: zod_1.z.string().nullish(),
+    /** Feature name added to metrics, e.g. `postsPublic`. */
+    featureName: zod_1.z.string().nullish(),
+    /** Share one Redis store across every adapter in the process. Defaults to true. */
+    reuseConnection: zod_1.z.boolean().nullish(),
+    /** cache-manager-ioredis cluster config. Passed through as given. */
+    clusterConfig: zod_1.z.custom(plainObject).nullish(),
+    /** Extra ioredis options, applied over the top-level ones, so checked the same way. */
+    storeConfig: redis_1.redisConnection
+        .extend({
+        /** Seconds between reconnect attempts. Defaults to 10. */
+        retryConnectSeconds: zod_1.z.number().positive().nullish(),
+    })
+        .nullish(),
+});
+class AdapterCacheRedis extends adapter_base_cache_1.CacheBase {
+    cache;
+    ttl;
+    refreshAheadFactor;
+    getTimeoutMilliseconds;
+    currentlyExecutingBackgroundRefreshes;
+    currentlyExecutingReads;
+    _keyPrefix;
+    _featureName;
+    _prefixHashInitInFlight;
     /**
-     *
-     * @param {Object} config
-     * @param {Object} [config.cache] - caching instance compatible with cache-manager's redis store
-     * @param {string} [config.host] - redis host used in case no cache instance provided
-     * @param {number} [config.port] - redis port used in case no cache instance provided
-     * @param {string} [config.username] - redis username used in case no cache instance provided
-     * @param {string} [config.password] - redis password used in case no cache instance provided
-     * @param {Object} [config.clusterConfig] - redis cluster config used in case no cache instance provided
-     * @param {Object} [config.storeConfig] - extra redis client config used in case no cache instance provided
-     * @param {number} [config.ttl] - default cached value Time To Live (expiration) in *seconds*
-     * @param {number} [config.getTimeoutMilliseconds] - default timeout for cache get operations in *milliseconds*
-     * @param {number} [config.refreshAheadFactor] - 0-1 number to use to determine how old (as a percentage of ttl) an entry should be before refreshing it
-     * @param {string} [config.keyPrefix] - prefix to use when building a unique cache key, e.g.: 'some_id:image-sizes:'
-     * @param {string} [config.featureName] - name of the cache feature (e.g. 'postsPublic') used for dashboard filtering
-     * @param {boolean} [config.reuseConnection] - specifies if the redis store/connection should be reused within the process
+     * Parse the adapter's config, throwing an IncorrectUsageError naming every
+     * bad key. Shared by `validate` (boot) and the constructor.
      */
-    constructor(config) {
-        super();
-
-        this.cache = config.cache;
-
-        if (!this.cache) {
-            // @NOTE: this condition can be avoided if we add merging of nested options
-            //        to adapter configuration. Than adding adapter-specific {clusterConfig: {options: {ttl: XXX}}}
-            //        will be enough to set ttl for redis cluster.
-            if (config.ttl && config.clusterConfig) {
-                if (!config.clusterConfig.options) {
-                    config.clusterConfig.options = {};
-                }
-
-                config.clusterConfig.options.ttl = config.ttl;
-            }
-
-            const storeOptions = {
-                ttl: config.ttl,
-                host: config.host,
-                port: config.port,
-                username: config.username,
-                password: config.password,
-                retryStrategy: () => {
-                    return (config.storeConfig?.retryConnectSeconds || 10) * 1000;
-                },
-                ...config.storeConfig,
-                clusterConfig: config.clusterConfig
-            };
-            const store = redisStoreFactory.getRedisStore(storeOptions, config.reuseConnection);
-
-            this.cache = cacheManager.caching({
-                store: store,
-                ...storeOptions
+    static parseConfig(config) {
+        const result = configSchema.safeParse(config ?? {});
+        if (!result.success) {
+            throw new errors.IncorrectUsageError({
+                message: result.error.issues
+                    .map((issue) => `${issue.path.join('.') || 'config'}: ${issue.message}`)
+                    .join('; '),
             });
         }
-
-        this.ttl = config.ttl;
-        this.refreshAheadFactor = config.refreshAheadFactor || 0;
-        this.getTimeoutMilliseconds = config.getTimeoutMilliseconds || null;
+        return result.data;
+    }
+    /** Validate the options this adapter would be constructed with, without connecting. */
+    static validate(config) {
+        AdapterCacheRedis.parseConfig(config);
+    }
+    constructor(config) {
+        super();
+        const { cache, ttl, getTimeoutMilliseconds, refreshAheadFactor, keyPrefix, featureName, reuseConnection, clusterConfig, storeConfig, ...connection } = AdapterCacheRedis.parseConfig(config);
+        if (cache) {
+            this.cache = cache;
+        }
+        else {
+            const storeOptions = {
+                ttl,
+                ...connection,
+                retryStrategy: () => {
+                    return (storeConfig?.retryConnectSeconds || 10) * 1000;
+                },
+                ...storeConfig,
+                clusterConfig,
+            };
+            const store = redis_store_factory_1.default.getRedisStore(storeOptions, reuseConnection ?? true);
+            this.cache = cache_manager_1.default.caching({
+                store,
+                ...storeOptions,
+            });
+        }
+        this.ttl = ttl;
+        this.refreshAheadFactor = refreshAheadFactor || 0;
+        this.getTimeoutMilliseconds = getTimeoutMilliseconds || null;
         this.currentlyExecutingBackgroundRefreshes = new Set();
         this.currentlyExecutingReads = new Map();
-        this._keyPrefix = config.keyPrefix || '';
-        this._featureName = config.featureName;
+        this._keyPrefix = keyPrefix || '';
+        this._featureName = featureName;
         this._prefixHashInitInFlight = null;
         this.redisClient.on('error', this.handleRedisError);
     }
-
     /**
      * Underscore-private to survive api-framework's `_.cloneDeep` on the
      * controller (and this adapter). See the "survives deep cloning"
      * suite — `#`-private methods break on clones.
      */
     _metric(name, extra = {}) {
-        const value = {...extra};
-        if (this._featureName !== undefined) {
+        const value = { ...extra };
+        if (this._featureName !== undefined && this._featureName !== null) {
             value.feature = this._featureName;
         }
-        metrics.metric(name, value);
+        metrics_1.default.metric(name, value);
     }
-
     /**
      * api-framework's pipeline _.cloneDeep's controllers (and the cache
      * adapter alongside them). Caching the redis client as `this.redisClient`
@@ -99,7 +166,6 @@ class AdapterCacheRedis extends CacheBase {
     get redisClient() {
         return this.cache.store.getClient();
     }
-
     /**
      * NOTE: this adds an extra round-trip to every cache operation. The
      * trade-off is intentional for now (reset becomes O(1) instead of an
@@ -118,7 +184,6 @@ class AdapterCacheRedis extends CacheBase {
         }
         return this._initPrefixHash();
     }
-
     /**
      * Lazily creates the prefix_hash. Concurrent callers in this process
      * share one in-flight init via _prefixHashInitInFlight; SET NX ensures
@@ -128,47 +193,57 @@ class AdapterCacheRedis extends CacheBase {
         if (this._prefixHashInitInFlight) {
             return this._prefixHashInitInFlight;
         }
-        const value = crypto.randomBytes(12).toString('hex');
+        const value = node_crypto_1.default.randomBytes(12).toString('hex');
         this._prefixHashInitInFlight = this.redisClient
             .set(this._keyPrefix + PREFIX_HASH_KEY, value, 'NX')
             .then(async (result) => {
-                if (result === 'OK') {
-                    return value;
-                }
-                // someone else wrote it first; return their value
-                return await this.redisClient.get(this._keyPrefix + PREFIX_HASH_KEY);
-            })
+            if (result === 'OK') {
+                return value;
+            }
+            // someone else wrote it first; return their value
+            return await this.redisClient.get(this._keyPrefix + PREFIX_HASH_KEY);
+        })
             .finally(() => {
-                this._prefixHashInitInFlight = null;
-            });
+            this._prefixHashInitInFlight = null;
+        });
         return this._prefixHashInitInFlight;
     }
-
     async keyPrefix() {
         const prefixHash = await this.prefixHash();
         return this._keyPrefix + prefixHash;
     }
-
-    handleRedisError(error) {
-        logging.error(error);
+    /**
+     * Configured prefix without the rotating prefix hash, for features that
+     * own their keys on the raw client and are not reset with the cache.
+     */
+    get rawKeyPrefix() {
+        return this._keyPrefix;
     }
-
+    handleRedisError(error) {
+        logging_1.default.error(error);
+    }
     /**
      * This is a recommended way to build cache key prefixes from
      * the cache-manager package. Might be a good contribution to make
      * in the package itself (https://github.com/node-cache-manager/node-cache-manager/issues/158)
-     * @param {string} key
-     * @returns {Promise<string>}
      */
     async _buildKey(key) {
         const keyPrefix = await this.keyPrefix();
         return `${keyPrefix}${key}`;
     }
-
     /**
-     *
-     * @param {string} internalKey
+     * Write through cache-manager with this adapter's own TTL. The TTL must be
+     * passed per-call: with `reuseConnection` (the default) every Redis cache
+     * adapter in the process shares one store, and the store-level TTL is
+     * whatever the first-instantiated adapter was configured with — so relying
+     * on it would silently apply that adapter's TTL to every feature.
      */
+    async _cacheSet(internalKey, value) {
+        if (typeof this.ttl === 'number') {
+            return await this.cache.set(internalKey, value, { ttl: this.ttl });
+        }
+        return await this.cache.set(internalKey, value);
+    }
     async shouldRefresh(internalKey) {
         if (this.refreshAheadFactor === 0) {
             debug(`shouldRefresh ${internalKey}: false - refreshAheadFactor = 0`);
@@ -180,34 +255,30 @@ class AdapterCacheRedis extends CacheBase {
         }
         try {
             const ttlRemainingForEntry = await this.cache.ttl(internalKey);
-            const shouldRefresh = ttlRemainingForEntry < this.refreshAheadFactor * this.ttl;
+            const shouldRefresh = ttlRemainingForEntry < this.refreshAheadFactor * (this.ttl ?? NaN);
             debug(`shouldRefresh ${internalKey}: ${shouldRefresh} - TTL remaining = ${ttlRemainingForEntry}`);
             return shouldRefresh;
-        } catch (err) {
-            logging.error(err);
+        }
+        catch (err) {
+            logging_1.default.error(err);
             return false;
         }
     }
-
     /**
      * Performs the buildKey + cache.get sequence, bounded by
      * getTimeoutMilliseconds if configured. On timeout resolves with
      * {internalKey: null, result: null} so the caller treats it as a MISS.
-     *
-     * @param {string} key
-     * @returns {Promise<{internalKey: string|null, result: any}>}
      */
     _lookupWithTimeout(key) {
         const lookup = (async () => {
             const internalKey = await this._buildKey(key);
             const result = await this.cache.get(internalKey);
-            return {internalKey, result};
+            return { internalKey, result };
         })();
-
-        if (typeof this.getTimeoutMilliseconds !== 'number') {
+        const timeoutMs = this.getTimeoutMilliseconds;
+        if (typeof timeoutMs !== 'number') {
             return lookup;
         }
-
         return new Promise((resolve) => {
             // `lookup` keeps running after the timer fires, so without a
             // single-settlement guard a slow failing redis read would emit
@@ -220,8 +291,8 @@ class AdapterCacheRedis extends CacheBase {
                 settled = true;
                 debug('get', key, 'timeout');
                 this._metric('cache-timeout');
-                resolve({internalKey: null, result: null});
-            }, this.getTimeoutMilliseconds);
+                resolve({ internalKey: null, result: null });
+            }, timeoutMs);
             lookup.then((value) => {
                 if (settled) {
                     return;
@@ -236,25 +307,23 @@ class AdapterCacheRedis extends CacheBase {
                 settled = true;
                 clearTimeout(timer);
                 // redis failure during lookup - treat as MISS, same as the timeout path
-                this._metric('cache-error', {operation: 'get'});
-                logging.error(err);
-                resolve({internalKey: null, result: null});
+                this._metric('cache-error', { operation: 'get' });
+                logging_1.default.error(err);
+                resolve({ internalKey: null, result: null });
             });
         });
     }
-
     /**
-     *
-     * @param {string} key
-     * @param {() => Promise<any>} [fetchData] An optional function to fetch the data, which will be used in the case of a cache MISS or a background refresh
+     * @param fetchData An optional function to fetch the data, which will be used in the case of a cache MISS or a background refresh
      */
     async get(key, fetchData) {
         try {
-            const {internalKey, result} = await this._lookupWithTimeout(key);
+            const { internalKey, result } = await this._lookupWithTimeout(key);
             debug(`get ${key}: Cache ${result ? 'HIT' : 'MISS'}`);
             if (result) {
                 this._metric('cache-hit');
-            } else if (internalKey !== null) {
+            }
+            else if (internalKey !== null) {
                 // A real miss; timeouts and lookup errors (internalKey === null)
                 // already emitted their own metric in `_lookupWithTimeout`.
                 this._metric('cache-miss');
@@ -262,7 +331,7 @@ class AdapterCacheRedis extends CacheBase {
             if (!fetchData) {
                 return result;
             }
-            if (result) {
+            if (internalKey !== null && result) {
                 const shouldRefresh = await this.shouldRefresh(internalKey);
                 const isRefreshing = this.currentlyExecutingBackgroundRefreshes.has(internalKey);
                 if (isRefreshing) {
@@ -273,21 +342,26 @@ class AdapterCacheRedis extends CacheBase {
                     this.currentlyExecutingBackgroundRefreshes.add(internalKey);
                     this._metric('cache-background-refresh-triggered');
                     const refreshStart = performance.now();
-                    fetchData().then(async (data) => {
-                        await this.set(key, data, {throwOnError: true}); // We don't use `internalKey` here because `set` handles it
+                    fetchData()
+                        .then(async (data) => {
+                        await this.set(key, data, { throwOnError: true }); // We don't use `internalKey` here because `set` handles it
                         this.currentlyExecutingBackgroundRefreshes.delete(internalKey);
-                        this._metric('cache-background-refresh-succeeded', {value: performance.now() - refreshStart});
-                    }).catch((error) => {
+                        this._metric('cache-background-refresh-succeeded', {
+                            value: performance.now() - refreshStart,
+                        });
+                    })
+                        .catch((error) => {
                         this.currentlyExecutingBackgroundRefreshes.delete(internalKey);
                         this._metric('cache-background-refresh-failed');
-                        logging.error({
+                        logging_1.default.error({
                             message: 'There was an error refreshing cache data in the background',
-                            error: error
+                            error,
                         });
                     });
                 }
                 return result;
-            } else {
+            }
+            else {
                 if (!internalKey) {
                     return fetchData();
                 }
@@ -296,70 +370,69 @@ class AdapterCacheRedis extends CacheBase {
                 }
                 const fetchPromise = fetchData();
                 const resultPromise = fetchPromise.catch((err) => {
-                    logging.error(err);
+                    logging_1.default.error(err);
                 });
-                fetchPromise.then(async (data) => {
+                fetchPromise
+                    .then(async (data) => {
                     try {
                         debug('set', internalKey);
-                        await this.cache.set(internalKey, data);
-                    } catch (err) {
-                        this._metric('cache-error', {operation: 'set'});
-                        logging.error(err);
+                        await this._cacheSet(internalKey, data);
                     }
-                }).catch(() => {
+                    catch (err) {
+                        this._metric('cache-error', { operation: 'set' });
+                        logging_1.default.error(err);
+                    }
+                })
+                    .catch(() => {
                     // fetchData rejection — already logged by resultPromise
-                }).finally(() => {
+                })
+                    .finally(() => {
                     this.currentlyExecutingReads.delete(internalKey);
                 });
                 this.currentlyExecutingReads.set(internalKey, resultPromise);
                 return resultPromise;
             }
-        } catch (err) {
-            this._metric('cache-error', {operation: 'get'});
-            logging.error(err);
+        }
+        catch (err) {
+            this._metric('cache-error', { operation: 'get' });
+            logging_1.default.error(err);
         }
     }
-
     /**
-     *
-     * @param {string} key
-     * @param {*} value
-     * @param {Object} [options]
-     * @param {boolean} [options.throwOnError] - if true, rethrow write errors after logging. Used by the background refresh path so success is only emitted after a write that actually succeeded.
+     * @param options.throwOnError if true, rethrow write errors after logging. Used by the background refresh path so success is only emitted after a write that actually succeeded.
      */
-    async set(key, value, {throwOnError = false} = {}) {
+    async set(key, value, { throwOnError = false } = {}) {
         try {
             const internalKey = await this._buildKey(key);
             debug('set', internalKey);
-            return await this.cache.set(internalKey, value);
-        } catch (err) {
-            this._metric('cache-error', {operation: 'set'});
-            logging.error(err);
+            return await this._cacheSet(internalKey, value);
+        }
+        catch (err) {
+            this._metric('cache-error', { operation: 'set' });
+            logging_1.default.error(err);
             if (throwOnError) {
                 throw err;
             }
         }
     }
-
     async cyclePrefixHash() {
-        const value = crypto.randomBytes(12).toString('hex');
+        const value = node_crypto_1.default.randomBytes(12).toString('hex');
         // Raw client: cache-manager would JSON-wrap, and reset needs an unconditional overwrite (no NX).
         await this.redisClient.set(this._keyPrefix + PREFIX_HASH_KEY, value);
         return value;
     }
-
     async reset() {
         debug('reset');
         const t0 = performance.now();
         try {
             await this.cyclePrefixHash();
-            this._metric('cache-reset', {value: performance.now() - t0});
-        } catch (err) {
-            this._metric('cache-error', {operation: 'reset'});
-            logging.error(err);
+            this._metric('cache-reset', { value: performance.now() - t0 });
+        }
+        catch (err) {
+            this._metric('cache-error', { operation: 'reset' });
+            logging_1.default.error(err);
         }
     }
-
     /**
      * @deprecated The cache adapter interface still requires a `keys` method
      *             (see @tryghost/adapter-base-cache#requiredFns), but the
@@ -367,9 +440,8 @@ class AdapterCacheRedis extends CacheBase {
      */
     keys() {
         throw new errors.IncorrectUsageError({
-            message: 'AdapterCacheRedis does not support keys()'
+            message: 'AdapterCacheRedis does not support keys()',
         });
     }
 }
-
-module.exports = AdapterCacheRedis;
+exports.default = AdapterCacheRedis;

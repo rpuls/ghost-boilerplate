@@ -1,0 +1,2 @@
+(function(){try{var e=typeof globalThis<`u`?globalThis:typeof window<`u`?window:typeof global<`u`?global:typeof self<`u`?self:{},t=new e.Error().stack;t&&(e._sentryDebugIds=e._sentryDebugIds||{},e._sentryDebugIds[t]=`bd599115-0cbc-4860-aa2f-8fbbc9b6f062`,e._sentryDebugIdIdentifier=`sentry-dbid-bd599115-0cbc-4860-aa2f-8fbbc9b6f062`)}catch{}})();import{y as e}from"./hooks-Cc71pssy.js";function t(t){return t instanceof e&&[404,422].includes(t.response?.status??0)}export{t};
+//# debugId=bd599115-0cbc-4860-aa2f-8fbbc9b6f062

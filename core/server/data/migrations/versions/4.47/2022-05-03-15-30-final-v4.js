@@ -1,2 +1,4 @@
-const {createFinalMigration} = require('../../utils');
-module.exports = createFinalMigration(4);
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+const utils_1 = require("../../utils");
+exports.default = (0, utils_1.createFinalMigration)(4);

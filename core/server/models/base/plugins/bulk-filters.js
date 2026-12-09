@@ -8,16 +8,15 @@ exports.byNQL = byNQL;
 exports.byColumnValues = byColumnValues;
 exports.byIds = byIds;
 const chunk_1 = __importDefault(require("lodash/chunk"));
-const nql_1 = __importDefault(require("@tryghost/nql"));
+const filters_1 = require("../../../lib/filters");
 exports.CHUNK_SIZE = 100;
 /**
  * Creates a where strategy that applies an NQL filter to the query builder.
  * Yields a single query modifier — no chunking.
  */
-function* byNQL(filter) {
-    yield (qb) => {
-        (0, nql_1.default)(filter).querySQL(qb);
-    };
+async function byNQL(filter) {
+    const resolved = await filters_1.Filter.resolve(filter, [], {});
+    return [(qb) => resolved.querySQL(qb, { relations: {} })];
 }
 /**
  * Creates a where strategy that applies whereIn for the given column and values.
@@ -25,7 +24,7 @@ function* byNQL(filter) {
  */
 function* byColumnValues(column, values, chunkSize = exports.CHUNK_SIZE) {
     for (const c of (0, chunk_1.default)(values, chunkSize)) {
-        yield qb => qb.whereIn(column, c);
+        yield (qb) => qb.whereIn(column, c);
     }
 }
 /**

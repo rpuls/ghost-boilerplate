@@ -4,12 +4,14 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 const node_fs_1 = __importDefault(require("node:fs"));
+const node_stream_1 = require("node:stream");
 const node_path_1 = __importDefault(require("node:path"));
 const zod_1 = require("zod");
 const ghost_storage_base_1 = require("ghost-storage-base");
 const tpl_1 = __importDefault(require("@tryghost/tpl"));
 const errors_1 = __importDefault(require("@tryghost/errors"));
 const logging_1 = __importDefault(require("@tryghost/logging"));
+const file_types_1 = require("../../lib/file-types");
 const client_s3_1 = require("@aws-sdk/client-s3");
 // Minimum chunk size for multipart uploads (5 MiB) - required by S3/GCS
 // GCS limits: https://docs.cloud.google.com/storage/quotas#requests
@@ -24,7 +26,7 @@ const messages = {
     emptyTargetPath: 'S3Storage.saveRaw requires a non-empty targetPath',
     emptyFileName: 'S3Storage.{method} requires a non-empty fileName',
     emptyRelativePath: 'S3Storage.buildKey requires a non-empty relativePath',
-    emptyReadPath: 'S3Storage.read requires a non-empty path',
+    emptyReadPath: 'Reading from S3Storage requires a non-empty path',
     readNotFound: 'Could not read file: {path}',
     multipartUploadInitFailed: 'Failed to initiate file upload.',
     multipartUploadPartFailed: 'Failed to upload file part {partNumber}.',
@@ -34,7 +36,7 @@ const messages = {
     multipartChunkSizeTooSmall: 'S3Storage multipartChunkSizeBytes must be at least 5 MiB (5242880 bytes)',
     multipartThresholdNotInteger: 'S3Storage multipartUploadThresholdBytes must be an integer',
     multipartChunkSizeNotInteger: 'S3Storage multipartChunkSizeBytes must be an integer',
-    partialCredentials: 'S3Storage requires both accessKeyId and secretAccessKey when either is provided'
+    partialCredentials: 'S3Storage requires both accessKeyId and secretAccessKey when either is provided',
 };
 const stripLeadingAndTrailingSlashes = (value = '') => value.replace(/^\/+|\/+$/g, '');
 const stripTrailingSlash = (value = '') => value.replace(/\/+$/, '');
@@ -42,27 +44,42 @@ const stripTrailingSlash = (value = '') => value.replace(/\/+$/, '');
 // (`staticFileURLPrefix`, `cdnUrl`, `tenantPrefix`) are stripped via `transform`
 // so the constructor consumes ready-to-use values, and the required-field guards
 // run against the trimmed result.
-const configSchema = zod_1.z.object({
-    bucket: zod_1.z.string({ error: (0, tpl_1.default)(messages.missingBucket) }).min(1, { error: (0, tpl_1.default)(messages.missingBucket) }),
-    staticFileURLPrefix: zod_1.z.string({ error: (0, tpl_1.default)(messages.missingStaticFileURLPrefix) })
+const configSchema = zod_1.z
+    .object({
+    bucket: zod_1.z
+        .string({ error: (0, tpl_1.default)(messages.missingBucket) })
+        .min(1, { error: (0, tpl_1.default)(messages.missingBucket) }),
+    staticFileURLPrefix: zod_1.z
+        .string({ error: (0, tpl_1.default)(messages.missingStaticFileURLPrefix) })
         .transform(stripLeadingAndTrailingSlashes)
-        .refine(value => value.length > 0, { error: (0, tpl_1.default)(messages.missingStaticFileURLPrefix) }),
-    cdnUrl: zod_1.z.string({ error: (0, tpl_1.default)(messages.missingCdnUrl) })
+        .refine((value) => value.length > 0, { error: (0, tpl_1.default)(messages.missingStaticFileURLPrefix) }),
+    cdnUrl: zod_1.z
+        .string({ error: (0, tpl_1.default)(messages.missingCdnUrl) })
         .transform(stripTrailingSlash)
-        .refine(value => value.length > 0, { error: (0, tpl_1.default)(messages.missingCdnUrl) }),
-    multipartUploadThresholdBytes: zod_1.z.number({ error: (0, tpl_1.default)(messages.missingMultipartThreshold) })
+        .refine((value) => value.length > 0, { error: (0, tpl_1.default)(messages.missingCdnUrl) }),
+    multipartUploadThresholdBytes: zod_1.z
+        .number({ error: (0, tpl_1.default)(messages.missingMultipartThreshold) })
         .int({ error: (0, tpl_1.default)(messages.multipartThresholdNotInteger) })
         .positive({ error: (0, tpl_1.default)(messages.missingMultipartThreshold) }),
-    multipartChunkSizeBytes: zod_1.z.number({ error: (0, tpl_1.default)(messages.missingMultipartChunkSize) })
+    multipartChunkSizeBytes: zod_1.z
+        .number({ error: (0, tpl_1.default)(messages.missingMultipartChunkSize) })
         .int({ error: (0, tpl_1.default)(messages.multipartChunkSizeNotInteger) })
         .check((ctx) => {
         // Emit a single issue: a falsy value reads as "missing", a positive
         // value below the floor as "too small".
         if (!ctx.value) {
-            ctx.issues.push({ code: 'custom', message: (0, tpl_1.default)(messages.missingMultipartChunkSize), input: ctx.value });
+            ctx.issues.push({
+                code: 'custom',
+                message: (0, tpl_1.default)(messages.missingMultipartChunkSize),
+                input: ctx.value,
+            });
         }
         else if (ctx.value < MIN_MULTIPART_CHUNK_SIZE) {
-            ctx.issues.push({ code: 'custom', message: (0, tpl_1.default)(messages.multipartChunkSizeTooSmall), input: ctx.value });
+            ctx.issues.push({
+                code: 'custom',
+                message: (0, tpl_1.default)(messages.multipartChunkSizeTooSmall),
+                input: ctx.value,
+            });
         }
     }),
     tenantPrefix: zod_1.z.string().transform(stripLeadingAndTrailingSlashes).optional(),
@@ -71,8 +88,9 @@ const configSchema = zod_1.z.object({
     forcePathStyle: zod_1.z.boolean().optional(),
     accessKeyId: zod_1.z.string().optional(),
     secretAccessKey: zod_1.z.string().optional(),
-    sessionToken: zod_1.z.string().optional()
-}).refine((config) => {
+    sessionToken: zod_1.z.string().optional(),
+})
+    .refine((config) => {
     // accessKeyId and secretAccessKey must be supplied together (or not at all) —
     // a partial pair would silently fall back to ambient AWS credentials.
     const hasAccessKey = Boolean(config.accessKeyId);
@@ -98,7 +116,7 @@ class S3Storage extends ghost_storage_base_1.StorageBase {
         const result = configSchema.safeParse(config);
         if (!result.success) {
             throw new errors_1.default.IncorrectUsageError({
-                message: [...new Set(result.error.issues.map(issue => issue.message))].join('; ')
+                message: [...new Set(result.error.issues.map((issue) => issue.message))].join('; '),
             });
         }
         return result.data;
@@ -125,13 +143,13 @@ class S3Storage extends ghost_storage_base_1.StorageBase {
         const clientConfig = {
             region: options.region,
             endpoint: options.endpoint,
-            forcePathStyle: options.forcePathStyle
+            forcePathStyle: options.forcePathStyle,
         };
         if (options.accessKeyId && options.secretAccessKey) {
             clientConfig.credentials = {
                 accessKeyId: options.accessKeyId,
                 secretAccessKey: options.secretAccessKey,
-                sessionToken: options.sessionToken
+                sessionToken: options.sessionToken,
             };
         }
         // `s3Client` is a test-only injection seam — it never comes from config
@@ -155,7 +173,8 @@ class S3Storage extends ghost_storage_base_1.StorageBase {
             Bucket: this.bucket,
             Key: key,
             Body: body,
-            ContentType: file.type
+            // Undetectable contents (SVG, text) keep the uploaded type
+            ContentType: (await (0, file_types_1.detectStorageContentType)(body)) ?? file.type,
         }));
         return `${this.cdnUrl}/${key}`;
     }
@@ -174,15 +193,17 @@ class S3Storage extends ghost_storage_base_1.StorageBase {
         }
     }
     async uploadMultipart(file, key) {
+        // Reads the file's head, so a large upload isn't loaded to type it
+        const contentType = (await (0, file_types_1.detectStorageContentType)(file.path)) ?? file.type;
         const createResponse = await this.client.send(new client_s3_1.CreateMultipartUploadCommand({
             Bucket: this.bucket,
             Key: key,
-            ContentType: file.type
+            ContentType: contentType,
         }));
         const uploadId = createResponse.UploadId;
         if (!uploadId) {
             throw new errors_1.default.InternalServerError({
-                message: (0, tpl_1.default)(messages.multipartUploadInitFailed)
+                message: (0, tpl_1.default)(messages.multipartUploadInitFailed),
             });
         }
         try {
@@ -195,16 +216,16 @@ class S3Storage extends ghost_storage_base_1.StorageBase {
                     Key: key,
                     UploadId: uploadId,
                     PartNumber: partNumber,
-                    Body: chunk
+                    Body: chunk,
                 }));
                 if (!uploadPartResponse.ETag) {
                     throw new errors_1.default.InternalServerError({
-                        message: (0, tpl_1.default)(messages.multipartUploadPartFailed, { partNumber })
+                        message: (0, tpl_1.default)(messages.multipartUploadPartFailed, { partNumber }),
                     });
                 }
                 parts.push({
                     ETag: uploadPartResponse.ETag,
-                    PartNumber: partNumber
+                    PartNumber: partNumber,
                 });
                 partNumber += 1;
             }
@@ -213,8 +234,8 @@ class S3Storage extends ghost_storage_base_1.StorageBase {
                 Key: key,
                 UploadId: uploadId,
                 MultipartUpload: {
-                    Parts: parts
-                }
+                    Parts: parts,
+                },
             }));
             logging_1.default.info(`Multipart upload completed: file=${key} parts=${parts.length}`);
             return `${this.cdnUrl}/${key}`;
@@ -225,7 +246,7 @@ class S3Storage extends ghost_storage_base_1.StorageBase {
                 await this.client.send(new client_s3_1.AbortMultipartUploadCommand({
                     Bucket: this.bucket,
                     Key: key,
-                    UploadId: uploadId
+                    UploadId: uploadId,
                 }));
             }
             catch (abortError) {
@@ -237,14 +258,17 @@ class S3Storage extends ghost_storage_base_1.StorageBase {
     async saveRaw(buffer, targetPath) {
         if (!targetPath?.trim()) {
             throw new errors_1.default.IncorrectUsageError({
-                message: (0, tpl_1.default)(messages.emptyTargetPath)
+                message: (0, tpl_1.default)(messages.emptyTargetPath),
             });
         }
         const key = this.buildKey(targetPath);
         await this.client.send(new client_s3_1.PutObjectCommand({
             Bucket: this.bucket,
             Key: key,
-            Body: buffer
+            Body: buffer,
+            // No uploaded type to fall back to, so undetectable contents are
+            // stored without one, as before
+            ContentType: await (0, file_types_1.detectStorageContentType)(buffer),
         }));
         return `${this.cdnUrl}/${key}`;
     }
@@ -256,28 +280,28 @@ class S3Storage extends ghost_storage_base_1.StorageBase {
     urlToPath(url) {
         if (!url.startsWith(`${this.cdnUrl}/`)) {
             throw new errors_1.default.IncorrectUsageError({
-                message: (0, tpl_1.default)(messages.invalidUrlParameter, { url })
+                message: (0, tpl_1.default)(messages.invalidUrlParameter, { url }),
             });
         }
         let relativePath = url.slice(this.cdnUrl.length + 1);
         if (this.tenantPrefix) {
             if (!relativePath.startsWith(`${this.tenantPrefix}/`)) {
                 throw new errors_1.default.IncorrectUsageError({
-                    message: (0, tpl_1.default)(messages.missingTenantPrefix, { tenantPrefix: this.tenantPrefix, url })
+                    message: (0, tpl_1.default)(messages.missingTenantPrefix, { tenantPrefix: this.tenantPrefix, url }),
                 });
             }
             relativePath = relativePath.slice(this.tenantPrefix.length + 1);
         }
         if (!relativePath.startsWith(`${this.storagePath}/`)) {
             throw new errors_1.default.IncorrectUsageError({
-                message: (0, tpl_1.default)(messages.missingStoragePath, { storagePath: this.storagePath, url })
+                message: (0, tpl_1.default)(messages.missingStoragePath, { storagePath: this.storagePath, url }),
             });
         }
         const result = relativePath.slice(this.storagePath.length + 1);
         const normalized = node_path_1.default.posix.normalize(result);
         if (normalized.startsWith('..')) {
             throw new errors_1.default.IncorrectUsageError({
-                message: (0, tpl_1.default)(messages.invalidUrlParameter, { url })
+                message: (0, tpl_1.default)(messages.invalidUrlParameter, { url }),
             });
         }
         return normalized;
@@ -285,7 +309,7 @@ class S3Storage extends ghost_storage_base_1.StorageBase {
     async exists(fileName, targetDir) {
         if (!fileName?.trim()) {
             throw new errors_1.default.IncorrectUsageError({
-                message: (0, tpl_1.default)(messages.emptyFileName, { method: 'exists' })
+                message: (0, tpl_1.default)(messages.emptyFileName, { method: 'exists' }),
             });
         }
         const relativePath = targetDir ? node_path_1.default.posix.join(targetDir, fileName) : fileName;
@@ -293,7 +317,7 @@ class S3Storage extends ghost_storage_base_1.StorageBase {
         try {
             await this.client.send(new client_s3_1.HeadObjectCommand({
                 Bucket: this.bucket,
-                Key: key
+                Key: key,
             }));
             return true;
         }
@@ -317,7 +341,7 @@ class S3Storage extends ghost_storage_base_1.StorageBase {
     async delete(fileName, targetDir) {
         if (!fileName?.trim()) {
             throw new errors_1.default.IncorrectUsageError({
-                message: (0, tpl_1.default)(messages.emptyFileName, { method: 'delete' })
+                message: (0, tpl_1.default)(messages.emptyFileName, { method: 'delete' }),
             });
         }
         const relativePath = targetDir ? node_path_1.default.posix.join(targetDir, fileName) : fileName;
@@ -325,7 +349,7 @@ class S3Storage extends ghost_storage_base_1.StorageBase {
         try {
             await this.client.send(new client_s3_1.DeleteObjectCommand({
                 Bucket: this.bucket,
-                Key: key
+                Key: key,
             }));
         }
         catch (error) {
@@ -339,26 +363,37 @@ class S3Storage extends ghost_storage_base_1.StorageBase {
      * fall back to reading from storage for images served via the CDN.
      */
     async read(options = {}) {
-        const relativePath = options.path;
+        const response = await this.getObject(options.path);
+        const bytes = await response.Body?.transformToByteArray();
+        return Buffer.from(bytes ?? []);
+    }
+    async readStream(options = {}) {
+        const response = await this.getObject(options.path);
+        if (!(response.Body instanceof node_stream_1.Readable)) {
+            throw new errors_1.default.InternalServerError({
+                message: 'S3 response did not contain a readable stream',
+            });
+        }
+        return response.Body;
+    }
+    async getObject(relativePath) {
         if (!relativePath?.trim()) {
             throw new errors_1.default.IncorrectUsageError({
-                message: (0, tpl_1.default)(messages.emptyReadPath)
+                message: (0, tpl_1.default)(messages.emptyReadPath),
             });
         }
         const key = this.buildKey(relativePath);
         try {
-            const response = await this.client.send(new client_s3_1.GetObjectCommand({
+            return await this.client.send(new client_s3_1.GetObjectCommand({
                 Bucket: this.bucket,
-                Key: key
+                Key: key,
             }));
-            const bytes = await response.Body?.transformToByteArray();
-            return Buffer.from(bytes ?? []);
         }
         catch (error) {
             if (this.isNotFound(error)) {
                 throw new errors_1.default.NotFoundError({
                     err: error,
-                    message: (0, tpl_1.default)(messages.readNotFound, { path: relativePath })
+                    message: (0, tpl_1.default)(messages.readNotFound, { path: relativePath }),
                 });
             }
             throw error;
@@ -367,13 +402,14 @@ class S3Storage extends ghost_storage_base_1.StorageBase {
     buildKey(relativePath) {
         if (!relativePath) {
             throw new errors_1.default.IncorrectUsageError({
-                message: (0, tpl_1.default)(messages.emptyRelativePath)
+                message: (0, tpl_1.default)(messages.emptyRelativePath),
             });
         }
         const pathWithStorage = node_path_1.default.posix.join(this.storagePath, this.toCanonicalRelativePath(relativePath));
-        if (!pathWithStorage.startsWith(this.storagePath + '/') && pathWithStorage !== this.storagePath) {
+        if (!pathWithStorage.startsWith(this.storagePath + '/') &&
+            pathWithStorage !== this.storagePath) {
             throw new errors_1.default.IncorrectUsageError({
-                message: (0, tpl_1.default)(messages.invalidUrlParameter, { url: relativePath })
+                message: (0, tpl_1.default)(messages.invalidUrlParameter, { url: relativePath }),
             });
         }
         if (!this.tenantPrefix) {
@@ -382,10 +418,10 @@ class S3Storage extends ghost_storage_base_1.StorageBase {
         return `${this.tenantPrefix}/${pathWithStorage}`;
     }
     toCanonicalRelativePath(input) {
-        return this.fromAbsoluteFilesystemPath(input)
-            ?? this.fromStoragePathPrefixed(input)
-            ?? this.fromLeadingSlashPath(input)
-            ?? input;
+        return (this.fromAbsoluteFilesystemPath(input) ??
+            this.fromStoragePathPrefixed(input) ??
+            this.fromLeadingSlashPath(input) ??
+            input);
     }
     fromAbsoluteFilesystemPath(input) {
         if (!node_path_1.default.posix.isAbsolute(input)) {

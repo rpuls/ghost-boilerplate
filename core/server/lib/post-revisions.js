@@ -1,6 +1,27 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.PostRevisions = void 0;
+exports.removeAuthorFromRevisions = removeAuthorFromRevisions;
+const filters_1 = require("./filters");
+async function removeAuthorFromRevisions(model, authorId, options) {
+    const revisions = await model.findAll({
+        filter: filters_1.builder.on('post_revisions').eq('author_id', authorId),
+        columns: ['id'],
+        transacting: options.transacting,
+    });
+    const revisionIds = revisions.toJSON().map(({ id }) => id);
+    if (revisionIds.length === 0) {
+        return;
+    }
+    await model.bulkEdit(revisionIds, 'post_revisions', {
+        data: {
+            author_id: null,
+        },
+        column: 'id',
+        transacting: options.transacting,
+        throwErrors: true,
+    });
+}
 class PostRevisions {
     config;
     model;
@@ -30,13 +51,16 @@ class PostRevisions {
         const titleHasChanged = latestRevision.title !== current.title;
         const customExcerptHasChanged = latestRevision.custom_excerpt !== current.custom_excerpt;
         // CASE: we only want to save a revision if something has changed since the previous revision
-        if (lexicalHasChanged || titleHasChanged || featuredImagedHasChanged || customExcerptHasChanged) {
+        if (lexicalHasChanged ||
+            titleHasChanged ||
+            featuredImagedHasChanged ||
+            customExcerptHasChanged) {
             // CASE: user has explicitly requested a revision by hitting cmd+s or leaving the editor
             if (forceRevision) {
                 return { value: true, reason: 'explicit_save' };
             }
             // CASE: it's been X mins since the last revision, so we should save a new one
-            if ((Date.now() - latestRevision.created_at_ts) > this.config.revision_interval_ms) {
+            if (Date.now() - latestRevision.created_at_ts > this.config.revision_interval_ms) {
                 return { value: true, reason: 'background_save' };
             }
         }
@@ -50,9 +74,7 @@ class PostRevisions {
         const currentRevision = this.convertPostLikeToRevision(current);
         currentRevision.reason = shouldGenerateRevision.reason;
         if (revisions.length === 0) {
-            return [
-                currentRevision
-            ];
+            return [currentRevision];
         }
         // Grab the most recent revisions, limited by max_revisions
         const updatedRevisions = [...revisions, currentRevision];
@@ -75,28 +97,11 @@ class PostRevisions {
             title: input.title,
             custom_excerpt: input.custom_excerpt,
             reason: input.reason,
-            post_status: input.post_status
+            post_status: input.post_status,
         };
     }
     async removeAuthorFromRevisions(authorId, options) {
-        const revisions = await this.model.findAll({
-            filter: `author_id:'${authorId}'`,
-            columns: ['id'],
-            transacting: options.transacting
-        });
-        const revisionIds = revisions.toJSON()
-            .map(({ id }) => id);
-        if (revisionIds.length === 0) {
-            return;
-        }
-        await this.model.bulkEdit(revisionIds, 'post_revisions', {
-            data: {
-                author_id: null
-            },
-            column: 'id',
-            transacting: options.transacting,
-            throwErrors: true
-        });
+        await removeAuthorFromRevisions(this.model, authorId, options);
     }
 }
 exports.PostRevisions = PostRevisions;

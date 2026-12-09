@@ -1,3 +1,4 @@
-const {createDropNullableMigration} = require('../../utils');
-
-module.exports = createDropNullableMigration('gifts', 'expires_at');
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+const utils_1 = require("../../utils");
+exports.default = (0, utils_1.createDropNullableMigration)('gifts', 'expires_at');

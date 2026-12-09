@@ -5,18 +5,13 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.generateGiftKeyData = generateGiftKeyData;
 exports.applyGiftAccess = applyGiftAccess;
-/**
- * Gift-link access for the public posts/pages read endpoints. The raw token
- * arrives as internal read context from the frontend entry lookup — it has no
- * HTTP surface, so a `?gift` param on the Content API is ignored.
- */
 const errors_1 = __importDefault(require("@tryghost/errors"));
 const tpl_1 = __importDefault(require("@tryghost/tpl"));
-const gift_links_1 = require("../../../services/gift-links");
+const gift_links_1 = __importDefault(require("../../../services/gift-links"));
 const members_1 = __importDefault(require("../../../services/members"));
 const messages = {
     invalidGiftToken: 'Invalid gift link token.',
-    missingGiftKeyData: 'applyGiftAccess requires generateGiftKeyData in the endpoint\'s generateCacheKeyData, so a response cache can never serve unlocked content under an anonymous key.'
+    missingGiftKeyData: "applyGiftAccess requires generateGiftKeyData in the endpoint's generateCacheKeyData, so a response cache can never serve unlocked content under an anonymous key.",
 };
 function giftTokenFromFrame(frame) {
     const token = frame.original.context?.giftToken;
@@ -34,7 +29,7 @@ async function generateGiftKeyData(frame) {
     if (!token) {
         return undefined;
     }
-    const post = await gift_links_1.service.getPostByToken(token);
+    const post = await gift_links_1.default.service.getPostByToken(token);
     const postId = post ? post.id : null;
     frame.giftLinkPostId = postId;
     return { present: true, postId };
@@ -59,13 +54,13 @@ async function applyGiftAccess(frame, model) {
     }
     if (frame.giftLinkPostId === undefined) {
         throw new errors_1.default.IncorrectUsageError({
-            message: (0, tpl_1.default)(messages.missingGiftKeyData)
+            message: (0, tpl_1.default)(messages.missingGiftKeyData),
         });
     }
     if (frame.giftLinkPostId !== model.id) {
         throw new errors_1.default.NoPermissionError({
             message: (0, tpl_1.default)(messages.invalidGiftToken),
-            code: 'INVALID_GIFT_TOKEN'
+            code: 'INVALID_GIFT_TOKEN',
         });
     }
     frame.original.context ??= {};

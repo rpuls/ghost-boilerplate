@@ -66,7 +66,8 @@ class RemoteFlagsService {
             if (this._etag) {
                 headers['if-none-match'] = this._etag;
             }
-            // Pass the string form: @tryghost/request rejects a URL object.
+            // Pass the string form: @tryghost/request validates with validator.isURL,
+            // which rejects a URL object outright.
             response = await this.request(this.url.href, {
                 method: 'GET',
                 headers,
@@ -74,14 +75,14 @@ class RemoteFlagsService {
                 responseType: 'text',
                 followRedirect: false,
                 retry: { limit: 0 },
-                timeout: { request: REQUEST_TIMEOUT_MS }
+                timeout: { request: REQUEST_TIMEOUT_MS },
             });
         }
         catch (err) {
             // Network/timeout error: keep last-known-good, change nothing.
             logging_1.default.warn({
                 system: { event: 'remote_flags.fetch_failed' },
-                err
+                err,
             }, 'Remote feature flags fetch failed; keeping last-known-good');
             return;
         }
@@ -99,7 +100,7 @@ class RemoteFlagsService {
             }
             if (!status || status < 200 || status >= 300) {
                 logging_1.default.warn({
-                    system: { event: 'remote_flags.fetch_bad_status', statusCode: status || null }
+                    system: { event: 'remote_flags.fetch_bad_status', statusCode: status || null },
                 }, 'Remote feature flags fetch returned an unexpected status; keeping last-known-good');
                 return;
             }
@@ -110,7 +111,7 @@ class RemoteFlagsService {
             catch (parseErr) {
                 logging_1.default.warn({
                     system: { event: 'remote_flags.parse_failed' },
-                    err: parseErr
+                    err: parseErr,
                 }, 'Remote feature flags manifest was not valid JSON; keeping last-known-good');
                 return;
             }
@@ -126,7 +127,7 @@ class RemoteFlagsService {
             // Backstop: resolve()/applyOverrides shouldn't throw, but fail open if they do.
             logging_1.default.warn({
                 system: { event: 'remote_flags.apply_failed' },
-                err
+                err,
             }, 'Remote feature flags could not be applied; keeping last-known-good');
         }
     }
@@ -137,7 +138,7 @@ class RemoteFlagsService {
      */
     _applyAndMaybeLog(manifest, etag) {
         const resolved = (0, resolve_1.resolve)(manifest, {
-            siteUuid: this.siteUuid
+            siteUuid: this.siteUuid,
         });
         this.applyOverrides(resolved);
         // Stable-stringify (sorted keys) so a reordered-but-identical manifest isn't
@@ -149,8 +150,8 @@ class RemoteFlagsService {
                 system: {
                     event: 'remote_flags.applied',
                     etag: etag || null,
-                    flags: resolved
-                }
+                    flags: resolved,
+                },
             }, 'Remote feature flags applied');
         }
     }

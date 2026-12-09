@@ -1,65 +1,70 @@
-const _ = require('lodash');
-
-const validator = require('@tryghost/validator');
-
-const tpl = require('@tryghost/tpl');
-const settingsCache = require('../../shared/settings-cache');
-const urlUtils = require('../../shared/url-utils').default;
-
-const messages = {
-    passwordDoesNotComplyLength: 'Your password must be at least {minLength} characters long.',
-    passwordDoesNotComplySecurity: 'Sorry, you cannot use an insecure password.'
+"use strict";
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
 };
-
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.validatePassword = validatePassword;
+const tpl_1 = __importDefault(require("@tryghost/tpl"));
+const validator_1 = __importDefault(require("@tryghost/validator"));
+const settings_cache_1 = __importDefault(require("../../shared/settings-cache"));
+const url_utils_1 = __importDefault(require("../../shared/url-utils"));
+const messages = {
+    passwordTooShort: 'Your password must be at least {minLength} characters long.',
+    passwordTooLong: 'Your password is too long.',
+    passwordDoesNotComplySecurity: 'Sorry, you cannot use an insecure password.',
+};
 /**
  * Counts repeated characters in a string. When 50% or more characters are the same,
  * we return false and therefore invalidate the string.
- * @param {string} stringToTest The password string to check.
- * @return {boolean}
  */
-function characterOccurance(stringToTest) {
-    const chars = {};
-    let allowedOccurancy;
-    let valid = true;
-
-    stringToTest = _.toString(stringToTest);
-    allowedOccurancy = stringToTest.length / 2;
-
-    // Loop through string and accumulate character counts
-    _.each(stringToTest, function (char) {
-        if (!chars[char]) {
-            chars[char] = 1;
-        } else {
-            chars[char] += 1;
+function characterOccurrence(stringToTest) {
+    const limit = stringToTest.length / 2;
+    const counts = new Map();
+    for (let i = 0; i < stringToTest.length; i++) {
+        const char = stringToTest[i];
+        const count = (counts.get(char) || 0) + 1;
+        if (count >= limit) {
+            return false;
         }
-    });
-
-    // check if any of the accumulated chars exceed the allowed occurancy
-    // of 50% of the words' length.
-    _.forIn(chars, function (charCount) {
-        if (charCount >= allowedOccurancy) {
-            valid = false;
-        }
-    });
-
-    return valid;
+        counts.set(char, count);
+    }
+    return true;
 }
-
-/**
- * Validation against simple password rules
- * Returns false when validation fails and true for a valid password
- * @param {string} password The password string to check.
- * @param {string} email The users email address to validate agains password.
- * @param {string} [blogTitle] Optional blogTitle value, when blog title is not set yet, e. g. in setup process.
- * @return {Object} example for returned validation Object:
- * invalid password: `validationResult: {isValid: false, message: 'Sorry, you cannot use an insecure password.'}`
- * valid password: `validationResult: {isValid: true}`
- */
-function validatePassword(password, email, blogTitle) {
-    const validationResult = {isValid: true};
-    const disallowedPasswords = ['password', 'ghost', 'passw0rd'];
-    let blogUrl = urlUtils.urlFor('home', true);
-
+/** Validation against simple password rules. */
+function validatePassword(password, email, siteTitle) {
+    // password cannot be longer than 256 code units, for performance
+    if (password.length > 256) {
+        return { isValid: false, message: (0, tpl_1.default)(messages.passwordTooLong) };
+    }
+    // password must be longer than 10 characters
+    if (!validator_1.default.isLength(password, 10)) {
+        return { isValid: false, message: (0, tpl_1.default)(messages.passwordTooShort, { minLength: 10 }) };
+    }
+    const invalidValidationResult = {
+        isValid: false,
+        message: (0, tpl_1.default)(messages.passwordDoesNotComplySecurity),
+    };
+    // password must not match with users' email
+    if (email && email.toLowerCase() === password.toLowerCase()) {
+        return invalidValidationResult;
+    }
+    // password must not match with site title
+    if (!siteTitle) {
+        const cachedTitle = settings_cache_1.default.get('title');
+        siteTitle = typeof cachedTitle === 'string' ? cachedTitle : undefined;
+    }
+    if (siteTitle && siteTitle.toLowerCase() === password.toLowerCase()) {
+        return invalidValidationResult;
+    }
+    // password must not match with site URL (without protocol, with or without trailing slash)
+    let siteUrl = url_utils_1.default.urlFor('home', true);
+    siteUrl = siteUrl.replace(/^http(s?):\/\//, '');
+    if (siteUrl &&
+        (siteUrl.toLowerCase() === password.toLowerCase() ||
+            siteUrl.toLowerCase().replace(/\/$/, '') === password.toLowerCase())) {
+        return invalidValidationResult;
+    }
+    // disallow password from badPasswords list (e. g. '1234567890')
     const badPasswords = [
         '1234567890',
         'qwertyuiop',
@@ -68,60 +73,21 @@ function validatePassword(password, email, blogTitle) {
         'abcdefghij',
         '0987654321',
         '1q2w3e4r5t',
-        '12345asdfg'
+        '12345asdfg',
     ];
-
-    blogTitle = blogTitle ? blogTitle : settingsCache.get('title');
-    blogUrl = blogUrl.replace(/^http(s?):\/\//, '');
-
-    // password must be longer than 10 characters
-    if (!validator.isLength(password, 10)) {
-        validationResult.isValid = false;
-        validationResult.message = tpl(messages.passwordDoesNotComplyLength, {minLength: 10});
-
-        return validationResult;
+    if (badPasswords.includes(password)) {
+        return invalidValidationResult;
     }
-
-    // dissallow password from badPasswords list (e. g. '1234567890')
-    _.each(badPasswords, function (badPassword) {
-        if (badPassword === password) {
-            validationResult.isValid = false;
-        }
-    });
-
-    // password must not match with users' email
-    if (email && email.toLowerCase() === password.toLowerCase()) {
-        validationResult.isValid = false;
-    }
-
     // password must not contain the words 'ghost', 'password', or 'passw0rd'
-    _.each(disallowedPasswords, function (disallowedPassword) {
-        if (password.toLowerCase().indexOf(disallowedPassword) >= 0) {
-            validationResult.isValid = false;
+    const disallowedPasswords = ['password', 'ghost', 'passw0rd'];
+    for (const disallowedPassword of disallowedPasswords) {
+        if (password.toLowerCase().includes(disallowedPassword)) {
+            return invalidValidationResult;
         }
-    });
-
-    // password must not match with blog title
-    if (blogTitle && blogTitle.toLowerCase() === password.toLowerCase()) {
-        validationResult.isValid = false;
     }
-
-    // password must not match with blog URL (without protocol, with or without trailing slash)
-    if (blogUrl && (blogUrl.toLowerCase() === password.toLowerCase() || blogUrl.toLowerCase().replace(/\/$/, '') === password.toLowerCase())) {
-        validationResult.isValid = false;
-    }
-
     // dissallow passwords where 50% or more of characters are the same
-    if (!characterOccurance(password)) {
-        validationResult.isValid = false;
+    if (!characterOccurrence(password)) {
+        return invalidValidationResult;
     }
-
-    // Generic error message for the rules where no dedicated error massage is set
-    if (!validationResult.isValid && !validationResult.message) {
-        validationResult.message = tpl(messages.passwordDoesNotComplySecurity);
-    }
-
-    return validationResult;
+    return { isValid: true };
 }
-
-module.exports = validatePassword;

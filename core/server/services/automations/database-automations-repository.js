@@ -4,46 +4,117 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.createDatabaseAutomationsRepository = createDatabaseAutomationsRepository;
+const trigger_rules_1 = require("./trigger-rules");
 const errors_1 = __importDefault(require("@tryghost/errors"));
+const zod_1 = require("zod");
+const automation_step_status_1 = require("./automation-step-status");
 const tpl_1 = __importDefault(require("@tryghost/tpl"));
 const node_crypto_1 = __importDefault(require("node:crypto"));
+const node_util_1 = require("node:util");
 const bson_objectid_1 = __importDefault(require("bson-objectid"));
-const dequal_1 = require("dequal");
-const moment_1 = __importDefault(require("moment"));
+const collections_1 = require("#support/collections");
+// @ts-expect-error This module currently lacks type definitions.
+const lexical_1 = __importDefault(require("../../lib/lexical"));
+const url_utils_1 = __importDefault(require("../../../shared/url-utils"));
 const constants_1 = require("../member-welcome-emails/constants");
+const date_1 = require("../../lib/db-types/date");
 const stale_lock_cutoff_1 = require("./stale-lock-cutoff");
+const limits_1 = require("../../../composition/limits");
+const automation_limit_1 = require("./automation-limit");
+const database_automations_repository_2_1 = require("./database-automations-repository-2");
+// Keep within api_automation_run_search's complete-match run_ids limit.
+const MEMBER_SEARCH_PROBE_LIMIT = 2000;
+const MEMBER_SEARCH_PREDICATE = "(members.name LIKE ? ESCAPE '!' OR members.email LIKE ? ESCAPE '!')";
+function memberSearchPattern(query) {
+    return `%${query.replace(/[!%_]/g, (character) => `!${character}`)}%`;
+}
+function isMysql(knex) {
+    return ['mysql', 'mysql2'].includes(knex.client.config.client);
+}
+function withSearchTimeout(knex, query) {
+    if (isMysql(knex)) {
+        query.hintComment('MAX_EXECUTION_TIME(2000)').timeout(2500, { cancel: true });
+    }
+    return query;
+}
 const HOUR_MS = 60 * 60 * 1000;
-const DATABASE_DATE_FORMAT = 'YYYY-MM-DD HH:mm:ss';
-const DEFAULT_WELCOME_EMAIL_AUTOMATIONS = [{
+const DEFAULT_WELCOME_EMAIL_AUTOMATIONS = [
+    {
         name: 'Free member welcome flow',
-        slug: constants_1.MEMBER_WELCOME_EMAIL_SLUGS.free
-    }, {
+        description: 'Welcome new free members after they sign up.',
+        slug: constants_1.MEMBER_WELCOME_EMAIL_SLUGS.free,
+        triggerRule: { trigger_type: 'free_signup', scope: null, product_id: null, direction: null },
+    },
+    {
         name: 'Paid member welcome flow',
-        slug: constants_1.MEMBER_WELCOME_EMAIL_SLUGS.paid
-    }];
+        description: 'Welcome new paid members after they start their subscription.',
+        slug: constants_1.MEMBER_WELCOME_EMAIL_SLUGS.paid,
+        triggerRule: {
+            trigger_type: 'paid_subscription_started',
+            scope: 'any_paid_tier',
+            product_id: null,
+            direction: null,
+        },
+    },
+];
 const messages = {
     invalidAutomationActionRevision: 'Automation action "{actionId}" of type "{actionType}" is missing required revision field "{field}".',
     conflictingAutomationActionId: 'Automation action "{actionId}" already exists and cannot be inserted.',
     conflictingAutomationActionType: 'Automation action "{actionId}" already exists with a different type.',
-    defaultEmailDesignSettingNotFound: 'Default automated email design setting not found.'
+    defaultEmailDesignSettingNotFound: 'Default automated email design setting not found.',
 };
-const DEFAULT_EMAIL_DESIGN_SETTING_REFERENCE = constants_1.DEFAULT_EMAIL_DESIGN_SETTING_SLUG;
-function toDatabaseDate(date) {
-    return (0, moment_1.default)(date).format(DATABASE_DATE_FORMAT);
-}
-function createDatabaseAutomationsRepository({ knex, fakeWaitHoursMultiplier }) {
+const runHistoryRowSchema = zod_1.z.object({
+    id: zod_1.z.string(),
+    automation_id: zod_1.z.string(),
+    created_at: date_1.DbDate,
+    member_id: zod_1.z.string().nullable(),
+    member_name: zod_1.z.string().nullable(),
+    member_email: zod_1.z.string().nullable(),
+});
+const runHistoryStepRowSchema = zod_1.z
+    .object({
+    id: zod_1.z.string(),
+    automation_action_revision_id: zod_1.z.string(),
+    created_at: date_1.DbDate,
+    updated_at: date_1.DbDate,
+    ready_at: date_1.DbDate,
+    started_at: date_1.DbDate.nullable(),
+    finished_at: date_1.DbDate.nullable(),
+    email_sent_at: date_1.DbDate.nullable(),
+    email_delivered_at: date_1.DbDate.nullable(),
+    status: zod_1.z.enum(['pending', ...automation_step_status_1.AUTOMATION_STEP_TERMINAL_STATUSES]),
+    action_id: zod_1.z.string(),
+    action_type: zod_1.z.enum(['wait', 'send_email']),
+    revision_id: zod_1.z.string(),
+    wait_hours: zod_1.z.number().nullable(),
+    email_subject: zod_1.z.string().nullable(),
+    email_lexical: zod_1.z.string().nullable(),
+})
+    .refine((step) => step.status === 'pending' || step.finished_at !== null, {
+    message: 'Terminal automation steps must have a completion timestamp.',
+});
+function createDatabaseAutomationsRepository({ knex, fakeWaitHoursMultiplier, }) {
+    // NOTE: We are transitioning to this new API. This will be removed soon. See NY-1704.
+    const repository2 = (0, database_automations_repository_2_1.createDatabaseAutomationsRepository2)({
+        knex,
+    });
     return {
         async browse() {
+            await knex.transaction(async (trx) => {
+                await ensureDefaultAutomations(repository2, trx);
+            });
             return await knex.transaction(async (trx) => {
-                await ensureDefaultAutomations(trx);
-                const rows = await loadAutomations(trx);
+                const data = (await loadAutomations(trx)).map((row) => buildAutomationSummary(row));
                 return {
-                    data: rows.map(row => buildAutomationSummary(row)),
+                    data,
                     meta: {
-                        pagination: buildPagination(rows.length)
-                    }
+                        pagination: buildPagination(data.length),
+                    },
                 };
             });
+        },
+        async exists(id) {
+            return !!(await knex('automations').where({ id }).first('id'));
         },
         async getById(id) {
             return await knex.transaction(async (trx) => {
@@ -51,71 +122,225 @@ function createDatabaseAutomationsRepository({ knex, fakeWaitHoursMultiplier }) 
                 if (!automation) {
                     return null;
                 }
-                return await buildAutomation(trx, automation);
+                return await buildAutomation(repository2, trx, automation);
+            });
+        },
+        async getRunHistory(automationId, runId) {
+            return knex.transaction((trx) => loadRunHistory(trx, automationId, runId));
+        },
+        async getRunMembers(automationId, runIds, search) {
+            const members = new Map();
+            // SQLite has a lower binding limit. Each lookup is bounded by primary-key IDs.
+            const batchSize = isMysql(knex) ? 5000 : 500;
+            for (let offset = 0; offset < runIds.length; offset += batchSize) {
+                const lookup = knex('automation_runs as runs')
+                    .leftJoin('members', 'members.id', 'runs.member_id')
+                    .where('runs.automation_id', automationId)
+                    .whereIn('runs.id', runIds.slice(offset, offset + batchSize))
+                    .select('runs.id as run_id', 'members.id', 'members.name', 'members.email');
+                if (search !== undefined) {
+                    const pattern = memberSearchPattern(search);
+                    lookup.whereRaw(MEMBER_SEARCH_PREDICATE, [pattern, pattern]);
+                }
+                for (const row of await withSearchTimeout(knex, lookup)) {
+                    members.set(row.run_id, row.id && row.email ? { id: row.id, name: row.name, email: row.email } : null);
+                }
+            }
+            return members;
+        },
+        async probeMemberSearch(automationId, query) {
+            if (!isMysql(knex)) {
+                return null;
+            }
+            const pattern = memberSearchPattern(query);
+            const rows = await withSearchTimeout(knex, knex('members')
+                .join('automation_runs as runs', 'runs.member_id', 'members.id')
+                .where('runs.automation_id', automationId)
+                .whereRaw(MEMBER_SEARCH_PREDICATE, [pattern, pattern])
+                .select('runs.id')
+                .limit(MEMBER_SEARCH_PROBE_LIMIT + 1));
+            return rows.length <= MEMBER_SEARCH_PROBE_LIMIT ? rows.map((row) => row.id) : null;
+        },
+        async getAutomationActionLinks(automationId, actionId) {
+            const action = await knex('automation_actions')
+                .select('id')
+                .where({
+                id: actionId,
+                automation_id: automationId,
+            })
+                .whereNull('deleted_at')
+                .first();
+            if (!action) {
+                return null;
+            }
+            const rows = await knex('redirects as redirects')
+                .countDistinct({ clicked_count: 'members_click_events.member_id' })
+                .select(knex.raw('MIN(??) as ??', ['redirects.to', 'url']))
+                .innerJoin('automation_action_revisions as revisions', 'revisions.id', 'redirects.automation_action_revision_id')
+                .leftJoin('members_click_events', 'members_click_events.redirect_id', 'redirects.id')
+                .where('revisions.action_id', actionId)
+                .whereNotNull('redirects.to_hash')
+                .groupBy('redirects.to_hash')
+                .orderBy('clicked_count', 'desc')
+                .orderBy('url', 'asc');
+            return rows.map((row) => ({
+                url: url_utils_1.default.transformReadyToAbsolute(row.url),
+                clicked_count: Number(row.clicked_count),
+            }));
+        },
+        async add(data) {
+            return await knex.transaction(async (trx) => {
+                await repository2.lockAutomationChanges(trx);
+                switch (data.status) {
+                    case 'active':
+                        await (0, limits_1.getLimitService)().errorIfWouldGoOverLimit('limitAutomations', {
+                            transacting: trx,
+                        });
+                        break;
+                    case 'inactive':
+                    case 'archived':
+                        break;
+                    default: {
+                        const _exhaustive = data.status;
+                        throw new errors_1.default.InternalServerError({
+                            message: `Unexpected automation status: ${_exhaustive}`,
+                        });
+                    }
+                }
+                const tierIds = [
+                    ...new Set(data.trigger_rules.flatMap((rule) => (rule.product_id ? [rule.product_id] : []))),
+                ];
+                if (tierIds.length > 0) {
+                    // Lock the products so they aren't archived or deleted while we're adding.
+                    const tiers = await trx('products')
+                        .select('id')
+                        .whereIn('id', tierIds)
+                        .where({ type: 'paid', active: true })
+                        .orderBy('id')
+                        .forUpdate();
+                    if (tiers.length !== tierIds.length) {
+                        throw new errors_1.default.ValidationError({
+                            message: 'Trigger tiers must all be active paid tiers.',
+                            property: 'trigger_rules',
+                        });
+                    }
+                }
+                await validateTriggerReferences(trx, data.trigger_rules);
+                const now = new Date();
+                const automation = {
+                    id: (0, bson_objectid_1.default)().toHexString(),
+                    slug: null,
+                    name: data.name,
+                    description: data.description,
+                    status: data.status,
+                    created_at: (0, date_1.toDatabaseDate)(now),
+                    updated_at: (0, date_1.toDatabaseDate)(now),
+                };
+                await trx('automations').insert(automation);
+                const rules = data.trigger_rules.map((rule) => ({
+                    ...rule,
+                    id: (0, bson_objectid_1.default)().toHexString(),
+                    automation_id: automation.id,
+                    created_at: now,
+                }));
+                await repository2.insertTriggerRules(trx, rules);
+                await replaceAutomationGraph(repository2, trx, automation.id, data.actions, data.edges);
+                return await buildAutomation(repository2, trx, automation);
             });
         },
         async edit(id, data) {
             return await knex.transaction(async (trx) => {
+                await repository2.lockAutomationChanges(trx);
                 const automation = await loadAutomation(trx, id);
                 if (!automation) {
                     return null;
                 }
+                if (data.status === 'active' && (0, limits_1.getLimitService)().isLimited('limitAutomations')) {
+                    // Active legacy welcome emails start consuming a slot when they gain a graph.
+                    const addsFirstGraph = automation.status === 'active' &&
+                        (data.actions?.length ?? 0) > 0 &&
+                        !(await trx('automation_actions')
+                            .select('id')
+                            .where('automation_id', id)
+                            .whereNull('deleted_at')
+                            .first());
+                    if (automation.status !== 'active' || addsFirstGraph) {
+                        await (0, limits_1.getLimitService)().errorIfWouldGoOverLimit('limitAutomations', {
+                            transacting: trx,
+                        });
+                    }
+                }
                 const now = new Date();
+                const triggerRules = data.trigger_rules ?? [];
+                const tierIds = [
+                    ...new Set(triggerRules.flatMap((rule) => (rule.product_id ? [rule.product_id] : []))),
+                ];
+                if (tierIds.length > 0) {
+                    // Lock the products so they aren't deleted while we're editing.
+                    const tiers = await trx('products')
+                        .select('id')
+                        .whereIn('id', tierIds)
+                        .where('type', 'paid')
+                        .orderBy('id')
+                        .forUpdate();
+                    if (tiers.length !== new Set(tierIds).size) {
+                        throw new errors_1.default.ValidationError({
+                            message: 'Trigger tiers must all be paid tiers.',
+                            property: 'trigger_rules',
+                        });
+                    }
+                }
+                // A full activation can omit trigger_rules, so validate the saved
+                // rules as well. A deleted trigger must never become live again.
+                const rulesToValidate = data.status === 'active' && data.trigger_rules === undefined
+                    ? await loadTriggerRules(trx, id)
+                    : triggerRules;
+                await validateTriggerReferences(trx, rulesToValidate);
                 const updatedAutomation = await updateAutomation(trx, {
                     ...automation,
+                    name: data.name ?? automation.name,
+                    description: data.description ?? automation.description,
                     status: data.status,
-                    updated_at: toDatabaseDate(now)
+                    updated_at: (0, date_1.toDatabaseDate)(now),
                 });
-                await replaceAutomationGraph(trx, updatedAutomation.id, data.actions, data.edges);
-                if (updatedAutomation.status === 'inactive') {
-                    await cancelCancelablePendingStepsForAutomation(trx, updatedAutomation.id, now);
+                if (data.trigger_rules !== undefined) {
+                    await repository2.deleteTriggerRules(trx, id);
+                    const rules = triggerRules.map((rule) => ({
+                        ...rule,
+                        id: (0, bson_objectid_1.default)().toHexString(),
+                        automation_id: id,
+                        created_at: now,
+                    }));
+                    await repository2.insertTriggerRules(trx, rules);
                 }
-                return await buildAutomation(trx, updatedAutomation);
+                if (data.actions !== undefined) {
+                    await replaceAutomationGraph(repository2, trx, updatedAutomation.id, data.actions, data.edges);
+                }
+                switch (updatedAutomation.status) {
+                    case 'active':
+                        break;
+                    case 'inactive':
+                    case 'archived':
+                        await cancelCancelablePendingStepsForAutomation(trx, updatedAutomation.id, now);
+                        break;
+                    default: {
+                        const _exhaustive = updatedAutomation.status;
+                        throw new errors_1.default.InternalServerError({
+                            message: `Unexpected automation status: ${_exhaustive}`,
+                        });
+                    }
+                }
+                return await buildAutomation(repository2, trx, updatedAutomation);
             });
-        },
-        async trigger(options) {
-            return await knex.transaction(trx => trigger(trx, {
-                ...options,
-                fakeWaitHoursMultiplier
-            }));
         },
         async fetchAndLockSteps(limit) {
-            return await knex.transaction(trx => fetchAndLockSteps(trx, limit));
+            return await knex.transaction((trx) => fetchAndLockSteps(trx, limit));
         },
         async finishStepAndEnqueueNext(step) {
-            return await knex.transaction(trx => finishStepAndEnqueueNext(trx, {
+            return await knex.transaction((trx) => finishStepAndEnqueueNext(repository2, trx, {
                 step,
-                fakeWaitHoursMultiplier
+                fakeWaitHoursMultiplier,
             }));
-        },
-        async markStepTerminal(step, status) {
-            return await knex.transaction(trx => markStepTerminal(trx, step, status));
-        },
-        async retryStep(step, retryAt) {
-            return await knex.transaction(trx => retryStep(trx, step, retryAt));
-        },
-        async recordEmailSent(options) {
-            await knex.transaction(async (trx) => {
-                await trx('automation_action_revisions')
-                    .where('id', options.automationActionRevisionId)
-                    .update({
-                    email_sent_count: trx.raw('COALESCE(??, 0) + ?', ['email_sent_count', 1])
-                });
-                const now = toDatabaseDate(new Date());
-                await trx('automated_email_recipients').insert({
-                    id: (0, bson_objectid_1.default)().toHexString(),
-                    member_id: options.memberId,
-                    member_uuid: options.memberUuid,
-                    member_email: options.memberEmail,
-                    member_name: options.memberName,
-                    automation_action_revision_id: options.automationActionRevisionId,
-                    ...(options.mailgunMessageId ? { mailgun_message_id: options.mailgunMessageId } : {}),
-                    track_clicks: options.trackClicks,
-                    track_opens: options.trackOpens,
-                    created_at: now,
-                    updated_at: now
-                });
-            });
         },
         async getAutomatedEmailRecipientsByMailgunIds(mailgunMessageIds) {
             if (mailgunMessageIds.length === 0) {
@@ -126,123 +351,221 @@ function createDatabaseAutomationsRepository({ knex, fakeWaitHoursMultiplier }) 
                 .whereNotNull('automation_action_revision_id')
                 .whereIn('mailgun_message_id', mailgunMessageIds);
         },
-        async trackEmailDeliveredAndOpened(eventsByAutomatedEmailRecipientId) {
-            if (eventsByAutomatedEmailRecipientId.size === 0) {
-                return;
-            }
-            await knex.transaction(async (trx) => {
-                const notYetOpened = await lockNotYetOpened(trx, eventsByAutomatedEmailRecipientId);
-                const newOpensPerRevision = new Map();
-                for (const [id, { deliveredAt, openedAt, automationActionRevisionId }] of eventsByAutomatedEmailRecipientId) {
-                    const updates = {};
-                    if (deliveredAt) {
-                        updates.delivered_at = trx.raw('CASE WHEN delivered_at IS NULL OR delivered_at > ? THEN ? ELSE delivered_at END', [deliveredAt, deliveredAt]);
-                    }
-                    if (openedAt) {
-                        updates.opened_at = trx.raw('CASE WHEN opened_at IS NULL OR opened_at > ? THEN ? ELSE opened_at END', [openedAt, openedAt]);
-                    }
-                    if (Object.keys(updates).length === 0) {
-                        continue;
-                    }
-                    await trx('automated_email_recipients')
-                        .where({ id })
-                        .update(updates);
-                    if (openedAt && notYetOpened.has(id)) {
-                        newOpensPerRevision.set(automationActionRevisionId, (newOpensPerRevision.get(automationActionRevisionId) ?? 0) + 1);
-                    }
-                }
-                // Keep lock acquisition order consistent across concurrent transactions to avoid deadlocks.
-                const revisions = [...newOpensPerRevision.entries()]
-                    .sort(([left], [right]) => left.localeCompare(right));
-                for (const [id, opens] of revisions) {
-                    await trx('automation_action_revisions')
-                        .where({ id })
-                        .update({
-                        email_opened_count: trx.raw('COALESCE(email_opened_count, 0) + ?', [opens])
-                    });
-                }
-            });
-        }
     };
 }
-/**
- * Which of these recipients have yet to open, and so should count towards their
- * revision's open count. Locks them for the transaction, so a worker racing on
- * the same open reads them as opened and doesn't count them a second time.
- */
-async function lockNotYetOpened(trx, eventsByAutomatedEmailRecipientId) {
-    const ids = [];
-    for (const [id, { openedAt }] of eventsByAutomatedEmailRecipientId) {
-        if (openedAt) {
-            ids.push(id);
+async function loadRunHistory(trx, automationId, runId) {
+    const storedRun = await trx('automation_runs as runs')
+        .leftJoin('members', 'members.id', 'runs.member_id')
+        .where({ 'runs.id': runId, 'runs.automation_id': automationId })
+        .select('runs.id', 'runs.automation_id', 'runs.created_at', 'members.id as member_id', 'members.name as member_name', 'members.email as member_email')
+        .first();
+    if (!storedRun) {
+        return null;
+    }
+    // Scope revision content to this automation before joining it to recorded steps.
+    const revisions = trx('automation_action_revisions as revisions')
+        .join('automation_actions as actions', 'actions.id', 'revisions.action_id')
+        .where('actions.automation_id', automationId)
+        .select('revisions.*', 'actions.type as action_type');
+    const storedSteps = await trx('automation_run_steps as steps')
+        .leftJoin(revisions.as('revisions'), 'revisions.id', 'steps.automation_action_revision_id')
+        .where('steps.automation_run_id', runId)
+        .select('steps.id', 'steps.automation_action_revision_id', 'steps.created_at', 'steps.updated_at', 'steps.ready_at', 'steps.started_at', 'steps.finished_at', 'steps.status', 'revisions.action_id', 'revisions.action_type', 'revisions.id as revision_id', 'revisions.wait_hours', 'revisions.email_subject', 'revisions.email_lexical', 
+    // A retry can leave more than one recipient record. Read the first
+    // successful send/delivery without duplicating the recorded step or
+    // exposing recipient identity. Both the step and revision must match.
+    ...Object.entries({ created_at: 'email_sent_at', delivered_at: 'email_delivered_at' }).map(([column, alias]) => trx('automated_email_recipients as recipient')
+        .min(`recipient.${column}`)
+        .where('recipient.automation_run_step_id', trx.ref('steps.id'))
+        .where('recipient.automation_action_revision_id', trx.ref('revisions.id'))
+        .where('revisions.action_type', 'send_email')
+        .as(alias)))
+        .orderBy('steps.created_at', 'asc')
+        .orderBy('steps.id', 'asc');
+    const parsedRun = runHistoryRowSchema.safeParse(storedRun);
+    const parsedSteps = zod_1.z.array(runHistoryStepRowSchema).min(1).safeParse(storedSteps);
+    if (!parsedRun.success || !parsedSteps.success) {
+        throw new errors_1.default.InternalServerError({ message: 'Invalid automation run history.' });
+    }
+    return buildRunHistory(parsedRun.data, parsedSteps.data.map(buildRunHistoryStep));
+}
+function buildRunHistoryStep(row) {
+    const revision = { ...row, id: row.action_id, type: row.action_type };
+    let action;
+    switch (row.action_type) {
+        case 'wait':
+            action = {
+                id: row.action_id,
+                type: 'wait',
+                data: { wait_hours: requireValue(revision, 'wait_hours') },
+            };
+            break;
+        case 'send_email':
+            action = {
+                id: row.action_id,
+                type: 'send_email',
+                data: {
+                    email_subject: requireValue(revision, 'email_subject'),
+                    email_lexical: requireValue(revision, 'email_lexical'),
+                },
+            };
+            break;
+        /* v8 ignore start -- @preserve */
+        default: {
+            const _exhaustive = row.action_type;
+            throw new errors_1.default.InternalServerError({ message: `Unhandled action type: ${_exhaustive}` });
+        }
+        /* v8 ignore stop -- @preserve */
+    }
+    return {
+        id: row.id,
+        automation_action_revision_id: row.automation_action_revision_id,
+        created_at: row.created_at.toISOString(),
+        updated_at: row.updated_at.toISOString(),
+        ready_at: row.ready_at.toISOString(),
+        started_at: row.started_at?.toISOString() ?? null,
+        finished_at: row.finished_at?.toISOString() ?? null,
+        email_sent_at: row.email_sent_at?.toISOString() ?? null,
+        email_delivered_at: row.email_delivered_at?.toISOString() ?? null,
+        status: row.status,
+        action,
+    };
+}
+function getRunHistoryStatus(steps) {
+    let status = 'completed';
+    for (const step of steps) {
+        switch (step.status) {
+            case 'pending':
+                status = 'in_progress';
+                break;
+            case 'finished':
+                break;
+            case 'automation disabled':
+            case 'failed':
+            case 'member changed status':
+            case 'member changed tier':
+            case 'member label removed':
+            case 'member unsubscribed':
+                if (status !== 'in_progress') {
+                    status = 'exited_early';
+                }
+                break;
+            /* v8 ignore start -- @preserve */
+            default: {
+                const _exhaustive = step.status;
+                throw new errors_1.default.InternalServerError({ message: `Unhandled step status: ${_exhaustive}` });
+            }
+            /* v8 ignore stop -- @preserve */
         }
     }
-    if (ids.length === 0) {
-        return new Set();
-    }
-    const rows = await trx('automated_email_recipients')
-        .select('id')
-        .whereIn('id', ids)
-        .whereNull('opened_at')
-        .forUpdate();
-    return new Set(rows.map(row => row.id));
+    return status;
 }
-async function ensureDefaultAutomations(trx) {
+function buildRunHistory(run, steps) {
+    const status = getRunHistoryStatus(steps);
+    return {
+        id: run.id,
+        automation_id: run.automation_id,
+        created_at: run.created_at.toISOString(),
+        member: run.member_id && run.member_email
+            ? { id: run.member_id, name: run.member_name, email: run.member_email }
+            : null,
+        status,
+        failed: status === 'exited_early' && steps.some((step) => step.status === 'failed'),
+        steps,
+    };
+}
+async function ensureDefaultAutomations(repository2, trx) {
+    // Conversion may activate flows; acquire the lock before reading legacy statuses.
+    await (0, automation_limit_1.lockAutomationLimit)(trx, 'legacy');
+    // Existing welcome emails already have automation rows, but no action graph.
+    // Keep them inactive while building graphs, then allocate available activation slots.
+    const candidates = (0, limits_1.getLimitService)().isLimited('limitAutomations')
+        ? await trx('automations')
+            .whereIn('slug', DEFAULT_WELCOME_EMAIL_AUTOMATIONS.map(({ slug }) => slug))
+            .where('status', 'active')
+            .whereNotExists(trx('automation_actions').select('id').whereRaw('automation_id = automations.id'))
+            .whereExists(trx('welcome_email_automated_emails')
+            .select('id')
+            .whereRaw('welcome_email_automation_id = automations.id'))
+            .pluck('id')
+        : [];
+    await trx('automations').whereIn('id', candidates).update({ status: 'inactive' });
+    // Fixed free-then-paid order makes the subset deterministic.
     for (const defaults of DEFAULT_WELCOME_EMAIL_AUTOMATIONS) {
-        const automation = await ensureAutomation(trx, defaults);
-        await ensureWelcomeEmailAction(trx, automation.id);
+        const automation = await ensureAutomation(repository2, trx, defaults);
+        await ensureWelcomeEmailAction(repository2, trx, automation.id);
+        if (candidates.includes(automation.id) &&
+            !(await (0, limits_1.getLimitService)().checkWouldGoOverLimit('limitAutomations', { transacting: trx }))) {
+            await trx('automations').where('id', automation.id).update({ status: 'active' });
+        }
     }
 }
-async function ensureAutomation(trx, defaults) {
-    const now = toDatabaseDate(new Date());
+async function ensureAutomation(repository2, trx, defaults) {
+    const now = new Date();
     const id = (0, bson_objectid_1.default)().toHexString();
+    // Insert the automation if it doesn't exist.
     await trx('automations')
         .insert({
         id,
         status: 'inactive',
         name: defaults.name,
+        description: defaults.description,
         slug: defaults.slug,
-        created_at: now,
-        updated_at: now
+        created_at: (0, date_1.toDatabaseDate)(now),
+        updated_at: (0, date_1.toDatabaseDate)(now),
     })
         .onConflict('slug')
         .ignore();
-    return requireAutomation(await loadAutomationBySlug(trx, defaults.slug), defaults.slug);
+    const row = await trx('automations').select('id').where('slug', defaults.slug).first();
+    if (!row) {
+        throw new errors_1.default.InternalServerError({
+            message: `Default automation ${defaults.slug} was missing`,
+        });
+    }
+    const didJustAddAutomation = row.id === id;
+    if (didJustAddAutomation) {
+        await repository2.insertTriggerRules(trx, [
+            {
+                ...defaults.triggerRule,
+                id: (0, bson_objectid_1.default)().toHexString(),
+                automation_id: id,
+                created_at: now,
+            },
+        ]);
+    }
+    return row;
 }
-async function ensureWelcomeEmailAction(trx, automationId) {
+async function ensureWelcomeEmailAction(repository2, trx, automationId) {
+    // We deliberately include soft-deleted actions here, to cover welcome email
+    // automations that were converted and later edited.
     const hasActions = await trx('automation_actions')
         .where('automation_id', automationId)
-        .whereNull('deleted_at')
         .first('id');
     if (hasActions) {
         return;
     }
-    await trx('automations')
-        .select('id')
-        .where('id', automationId)
-        .forUpdate()
-        .first();
+    await trx('automations').select('id').where('id', automationId).forUpdate().first();
     const email = await trx('welcome_email_automated_emails')
         .select('subject', 'lexical', 'email_design_setting_id')
         .where('welcome_email_automation_id', automationId)
-        .orderBy([
-        'created_at',
-        'id'
-    ])
+        .orderBy(['created_at', 'id'])
         .first();
     if (!email) {
         return;
     }
-    const now = toDatabaseDate(new Date());
+    const now = new Date();
     const actionId = (0, bson_objectid_1.default)().toHexString();
-    await insertActions(trx, [{
+    await repository2.insertActions(trx, [
+        {
             id: actionId,
             created_at: now,
             updated_at: now,
             automation_id: automationId,
-            type: 'send_email'
-        }]);
-    await insertActionRevisions(trx, [{
+            type: 'send_email',
+        },
+    ]);
+    await insertActionRevisions(trx, [
+        {
             actionId,
             action: {
                 id: actionId,
@@ -250,47 +573,12 @@ async function ensureWelcomeEmailAction(trx, automationId) {
                 data: {
                     email_subject: email.subject,
                     email_lexical: email.lexical ?? '',
-                    email_design_setting_id: email.email_design_setting_id
-                }
+                    email_design_setting_id: email.email_design_setting_id,
+                },
             },
-            createdAt: getNextRevisionCreatedAt(null, now)
-        }]);
-}
-async function trigger(trx, options) {
-    const { memberEmail, memberId, memberStatus, fakeWaitHoursMultiplier } = options;
-    const firstAction = await findFirstActionRevision(trx, memberStatus);
-    if (!firstAction) {
-        return;
-    }
-    const now = new Date();
-    const nowString = toDatabaseDate(now);
-    const readyAt = getReadyAtForAction(firstAction, now, fakeWaitHoursMultiplier);
-    const run = {
-        id: (0, bson_objectid_1.default)().toHexString(),
-        created_at: nowString,
-        updated_at: nowString,
-        automation_id: firstAction.automation_id,
-        member_id: memberId,
-        member_email: memberEmail
-    };
-    await trx('automation_runs').insert(run);
-    await insertRunStep(trx, {
-        automationRunId: run.id,
-        automationActionRevisionId: firstAction.automation_action_revision_id,
-        now,
-        readyAt
-    });
-}
-async function insertRunStep(trx, { automationRunId, automationActionRevisionId, now, readyAt }) {
-    const nowString = toDatabaseDate(now);
-    await trx('automation_run_steps').insert({
-        id: (0, bson_objectid_1.default)().toHexString(),
-        created_at: nowString,
-        updated_at: nowString,
-        automation_run_id: automationRunId,
-        automation_action_revision_id: automationActionRevisionId,
-        ready_at: toDatabaseDate(readyAt)
-    });
+            createdAt: getNextRevisionCreatedAt(null, (0, date_1.toDatabaseDate)(now)),
+        },
+    ]);
 }
 async function fetchAndLockSteps(trx, limit) {
     // Two things make this tricky:
@@ -304,9 +592,9 @@ async function fetchAndLockSteps(trx, limit) {
     // 2. Try to lock those rows.
     // 3. Select any rows we successfully locked.
     const now = new Date();
-    const nowString = toDatabaseDate(now);
+    const nowString = (0, date_1.toDatabaseDate)(now);
     const staleLockCutoff = (0, stale_lock_cutoff_1.getStaleLockCutoff)(now);
-    const staleLockCutoffString = toDatabaseDate(staleLockCutoff);
+    const staleLockCutoffString = (0, date_1.toDatabaseDate)(staleLockCutoff);
     const lockId = node_crypto_1.default.randomUUID();
     // 1. Select up to `limit` candidate rows.
     const candidates = await trx('automation_run_steps')
@@ -314,93 +602,95 @@ async function fetchAndLockSteps(trx, limit) {
         .where('status', 'pending')
         .where('ready_at', '<=', nowString)
         .where((builder) => {
-        builder
-            .whereNull('locked_by')
-            .orWhere('locked_at', '<', staleLockCutoffString);
+        builder.whereNull('locked_by').orWhere('locked_at', '<', staleLockCutoffString);
     })
-        .orderBy([
-        'ready_at',
-        'created_at',
-        'id'
-    ])
+        .orderBy(['priority', 'ready_at', 'created_at', 'id'])
         .limit(limit);
     if (candidates.length === 0) {
         return {
             steps: [],
-            nextStepReadyAt: await findNextPendingReadyAt(trx, staleLockCutoff)
+            nextStepReadyAt: await findNextPendingReadyAt(trx, staleLockCutoff),
         };
     }
-    const candidateIds = candidates.map(candidate => candidate.id);
+    const candidateIds = candidates.map((candidate) => candidate.id);
     // 2. Try to lock those rows.
     await trx('automation_run_steps')
         .update({
         locked_by: lockId,
         locked_at: nowString,
         started_at: nowString,
-        updated_at: nowString
+        updated_at: nowString,
     })
         .increment('step_attempts', 1)
         .whereIn('id', candidateIds)
         .where('status', 'pending')
         .where('ready_at', '<=', nowString)
         .where((builder) => {
-        builder
-            .whereNull('locked_by')
-            .orWhere('locked_at', '<', staleLockCutoffString);
+        builder.whereNull('locked_by').orWhere('locked_at', '<', staleLockCutoffString);
     });
     // 3. Select any rows we successfully locked.
     const rows = await trx('automation_run_steps as step')
-        .select('step.id as id', 'step.locked_by as locked_by', 'step.automation_run_id as automation_run_id', 'run.automation_id as automation_id', 'automation.slug as automation_slug', 'automation.status as automation_status', 'run.member_id as member_id', 'run.member_email as member_email', 'action.id as action_id', 'revision.id as automation_action_revision_id', 'action.type as type', 'step.ready_at as ready_at', 'step.step_attempts as step_attempts', 'revision.wait_hours as wait_hours', 'revision.email_subject as email_subject', 'revision.email_lexical as email_lexical', 'revision.email_design_setting_id as email_design_setting_id')
+        .select('step.id as id', 'step.locked_by as locked_by', 'step.automation_run_id as automation_run_id', 'run.automation_id as automation_id', 'automation.status as automation_status', 'run.member_id as member_id', 'run.member_email as member_email', 'action.id as action_id', 'revision.id as automation_action_revision_id', 'action.type as type', 'step.ready_at as ready_at', 'step.priority as priority', 'step.step_attempts as step_attempts', 'revision.wait_hours as wait_hours', 'revision.email_subject as email_subject', 'revision.email_lexical as email_lexical', 'revision.email_design_setting_id as email_design_setting_id')
         .innerJoin('automation_runs as run', 'run.id', 'step.automation_run_id')
         .innerJoin('automations as automation', 'automation.id', 'run.automation_id')
         .innerJoin('automation_action_revisions as revision', 'revision.id', 'step.automation_action_revision_id')
         .innerJoin('automation_actions as action', 'action.id', 'revision.action_id')
         .whereIn('step.id', candidateIds)
         .where('step.locked_by', lockId)
-        .orderBy([
-        'step.ready_at',
-        'step.created_at',
-        'step.id'
-    ]);
+        .orderBy(['step.priority', 'step.ready_at', 'step.created_at', 'step.id']);
+    const rulesByAutomation = await getRulesByAutomation(trx, rows);
     return {
-        steps: rows.map(row => buildStepToRun(row)),
-        nextStepReadyAt: await findNextPendingReadyAt(trx, staleLockCutoff)
+        steps: rows.map((row) => buildStepToRun(row, rulesByAutomation.get(row.automation_id))),
+        nextStepReadyAt: await findNextPendingReadyAt(trx, staleLockCutoff),
     };
+}
+async function getRulesByAutomation(trx, stepsToRun) {
+    const result = new collections_1.AutoFillingMap(() => []);
+    const automationIds = [...new Set(stepsToRun.map((step) => step.automation_id))];
+    if (automationIds.length === 0) {
+        return result;
+    }
+    const rules = await trx('automation_trigger_rules')
+        .select('id', 'automation_id', 'created_at', 'trigger_type', 'scope', 'product_id', 'direction', 'label_id')
+        .whereIn('automation_id', automationIds);
+    for (const rule of rules) {
+        result.get(rule.automation_id).push(trigger_rules_1.automationTriggerRuleSchema.parse(rule));
+    }
+    return result;
 }
 async function findNextPendingReadyAt(trx, staleLockCutoff) {
     const row = await trx('automation_run_steps')
         .select({ next_ready_at: 'ready_at' })
         .where('status', 'pending')
         .where((builder) => {
-        builder
-            .whereNull('locked_by')
-            .orWhere('locked_at', '<', toDatabaseDate(staleLockCutoff));
+        builder.whereNull('locked_by').orWhere('locked_at', '<', (0, date_1.toDatabaseDate)(staleLockCutoff));
     })
         .orderBy('ready_at')
         .first();
-    return row?.next_ready_at ? new Date(row.next_ready_at) : null;
+    return row?.next_ready_at ? (0, date_1.fromDatabaseDate)(row.next_ready_at) : null;
 }
-function buildStepToRun(row) {
+function buildStepToRun(row, triggerRules) {
     const base = {
         id: row.id,
         step_attempts: row.step_attempts,
-        ready_at: new Date(row.ready_at),
+        ready_at: (0, date_1.fromDatabaseDate)(row.ready_at),
+        priority: row.priority,
         locked_by: row.locked_by,
         automation_run_id: row.automation_run_id,
         automation_id: row.automation_id,
-        automation_slug: row.automation_slug,
+        automation_trigger_rules: triggerRules,
         automation_status: row.automation_status,
         member_id: row.member_id,
         member_email: row.member_email,
         action_id: row.action_id,
-        automation_action_revision_id: row.automation_action_revision_id
+        automation_action_revision_id: row.automation_action_revision_id,
     };
     switch (row.type) {
         case 'wait':
             return {
                 ...base,
                 type: 'wait',
-                wait_hours: requireValue(row, 'wait_hours')
+                wait_hours: requireValue(row, 'wait_hours'),
             };
         case 'send_email':
             return {
@@ -408,96 +698,65 @@ function buildStepToRun(row) {
                 type: 'send_email',
                 email_subject: requireValue(row, 'email_subject'),
                 email_lexical: requireValue(row, 'email_lexical'),
-                email_design_setting_id: row.email_design_setting_id
+                email_design_setting_id: row.email_design_setting_id,
             };
         default:
             throw new errors_1.default.InternalServerError({
-                message: `Unexpected action type from database: ${row.type}`
+                message: `Unexpected action type from database: ${row.type}`,
             });
     }
 }
-async function findFirstActionRevision(trx, memberStatus) {
-    const automationSlug = constants_1.MEMBER_WELCOME_EMAIL_SLUGS[memberStatus];
-    const row = await trx('automations as automation')
-        .select('automation.id as automation_id', 'actions.id as action_id', 'revisions.id as automation_action_revision_id', 'actions.type as type', 'revisions.wait_hours as wait_hours')
-        .innerJoin('automation_actions as actions', 'actions.automation_id', 'automation.id')
-        .innerJoin('automation_action_revisions as revisions', 'revisions.action_id', 'actions.id')
-        .where('automation.slug', automationSlug)
-        .where('automation.status', 'active')
-        .whereNull('actions.deleted_at')
-        .whereNotExists(trx('automation_action_edges as edge')
-        .select('edge.target_action_id')
-        .innerJoin('automation_actions as source_actions', 'source_actions.id', 'edge.source_action_id')
-        .whereNull('source_actions.deleted_at')
-        .where('edge.target_action_id', trx.ref('actions.id')))
-        .where('revisions.created_at', trx('automation_action_revisions')
-        .max('created_at')
-        .where('action_id', trx.ref('actions.id')))
-        .orderBy([
-        'actions.created_at',
-        'actions.id'
-    ])
-        .first();
-    return row ?? null;
-}
-async function finishStepAndEnqueueNext(trx, options) {
+async function finishStepAndEnqueueNext(repository2, trx, options) {
     const { step, fakeWaitHoursMultiplier } = options;
-    const didFinish = await markStepTerminal(trx, step, 'finished');
+    const didFinish = await markStepTerminal(repository2, trx, step, 'finished');
     if (!didFinish) {
         return null;
     }
-    if (!await isRunAutomationActive(trx, step.automation_run_id)) {
-        return null;
-    }
-    const next = await findNextActionRevision(trx, step.action_id);
+    const next = await findNextActionRevision(trx, step.action_id, step.automation_run_id);
     if (!next) {
         return null;
     }
     const now = new Date();
     const nextReadyAt = getReadyAtForAction(next, now, fakeWaitHoursMultiplier);
-    await insertRunStep(trx, {
-        automationRunId: step.automation_run_id,
-        automationActionRevisionId: next.automation_action_revision_id,
-        now,
-        readyAt: nextReadyAt
-    });
+    await repository2.insertRunSteps(trx, [
+        {
+            id: (0, bson_objectid_1.default)().toHexString(),
+            created_at: now,
+            updated_at: now,
+            automation_run_id: step.automation_run_id,
+            automation_action_revision_id: next.automation_action_revision_id,
+            ready_at: nextReadyAt,
+            priority: step.priority,
+        },
+    ]);
     return nextReadyAt;
 }
-async function findNextActionRevision(trx, sourceActionId) {
+async function findNextActionRevision(trx, sourceActionId, automationRunId) {
     const row = await trx('automation_action_edges as edge')
         .select('action.id as action_id', 'revision.id as automation_action_revision_id', 'action.type as type', 'revision.wait_hours as wait_hours')
         .innerJoin('automation_actions as action', 'action.id', 'edge.target_action_id')
         .innerJoin('automation_action_revisions as revision', 'revision.action_id', 'action.id')
         .where('edge.source_action_id', sourceActionId)
+        .whereExists(function () {
+        this.select(trx.raw('1'))
+            .from('automation_runs as run')
+            .innerJoin('automations as automation', 'automation.id', 'run.automation_id')
+            .where('run.id', automationRunId)
+            .where('automation.status', 'active');
+    })
         .whereNull('action.deleted_at')
-        .where('revision.created_at', trx('automation_action_revisions')
-        .max('created_at')
-        .where('action_id', trx.ref('action.id')))
+        .where('revision.created_at', trx('automation_action_revisions').max('created_at').where('action_id', trx.ref('action.id')))
         .orderBy('revision.created_at', 'desc')
         .orderBy('revision.id', 'desc')
         .first();
     return row ?? null;
 }
-async function markStepTerminal(trx, step, status) {
-    const nowString = toDatabaseDate(new Date());
-    return await updateStep(trx, step, {
+async function markStepTerminal(repository2, trx, step, status) {
+    const now = new Date();
+    return await repository2.updateLockedRunStep(trx, step, {
         status,
-        finished_at: nowString,
-        updated_at: nowString
-    });
-}
-async function retryStep(trx, step, retryAt) {
-    if (!await isStepRunAutomationActive(trx, step.id)) {
-        await markStepTerminal(trx, step, 'automation disabled');
-        return false;
-    }
-    const nowString = toDatabaseDate(new Date());
-    return await updateStep(trx, step, {
-        status: 'pending',
-        started_at: null,
-        finished_at: null,
-        ready_at: toDatabaseDate(retryAt),
-        updated_at: nowString
+        finished_at: now,
+        updated_at: now,
     });
 }
 function getReadyAtForAction(action, now, fakeWaitHoursMultiplier) {
@@ -505,132 +764,76 @@ function getReadyAtForAction(action, now, fakeWaitHoursMultiplier) {
         case 'wait': {
             const waitHours = requireValue({
                 ...action,
-                id: action.action_id
+                id: action.action_id,
             }, 'wait_hours');
             const waitMs = waitHours * (fakeWaitHoursMultiplier || HOUR_MS);
             return new Date(now.getTime() + waitMs);
         }
         case 'send_email':
             return now;
+        /* v8 ignore start -- @preserve */
         default: {
             const _exhaustive = action.type;
             throw new errors_1.default.IncorrectUsageError({
-                message: `Unexpected action type ${_exhaustive}`
+                message: `Unexpected action type ${_exhaustive}`,
             });
         }
+        /* v8 ignore stop -- @preserve */
     }
 }
 async function cancelCancelablePendingStepsForAutomation(trx, automationId, now) {
-    const nowString = toDatabaseDate(now);
-    const staleLockCutoff = toDatabaseDate((0, stale_lock_cutoff_1.getStaleLockCutoff)(now));
+    const nowString = (0, date_1.toDatabaseDate)(now);
+    const staleLockCutoff = (0, date_1.toDatabaseDate)((0, stale_lock_cutoff_1.getStaleLockCutoff)(now));
     await trx('automation_run_steps')
         .update({
         status: 'automation disabled',
         finished_at: nowString,
         updated_at: nowString,
         locked_by: null,
-        locked_at: null
-    })
-        .where('status', 'pending')
-        .whereIn('automation_run_id', trx('automation_runs')
-        .select('id')
-        .where('automation_id', automationId))
-        .where((builder) => {
-        builder
-            .whereNull('locked_by')
-            .orWhere('locked_at', '<', staleLockCutoff);
-    });
-}
-async function isStepRunAutomationActive(trx, stepId) {
-    const query = trx('automation_run_steps as step')
-        .select(trx.raw('1'))
-        .innerJoin('automation_runs as run', 'run.id', 'step.automation_run_id')
-        .innerJoin('automations as automation', 'automation.id', 'run.automation_id')
-        .where('step.id', stepId)
-        .where('automation.status', 'active');
-    return await selectExists(trx, query);
-}
-async function isRunAutomationActive(trx, automationRunId) {
-    const query = trx('automation_runs as run')
-        .select(trx.raw('1'))
-        .innerJoin('automations as automation', 'automation.id', 'run.automation_id')
-        .where('run.id', automationRunId)
-        .where('automation.status', 'active');
-    return await selectExists(trx, query);
-}
-async function selectExists(trx, query) {
-    const row = await trx
-        .select(trx.raw('exists ? as `exists`', [query]))
-        .first();
-    return Boolean(Number(row?.exists));
-}
-/**
- * Update a step. Returns whether the update succeeded.
- *
- * Should only update locked steps to avoid race conditions. Imagine the following scenario:
- *
- * 1. A step is locked by Worker A.
- * 2. The lock expires.
- * 3. The step is locked by Worker B.
- * 4. Worker A finishes its work.
- *
- * Worker A has lost its lock, so it shouldn't be updating the step any more.
- */
-async function updateStep(trx, step, attrs) {
-    /* eslint-disable camelcase */
-    const { started_at, finished_at, ready_at } = attrs;
-    const changes = await trx('automation_run_steps')
-        .update({
-        status: attrs.status,
-        updated_at: attrs.updated_at,
-        locked_by: null,
         locked_at: null,
-        ...(started_at === undefined ? {} : { started_at }),
-        ...(finished_at === undefined ? {} : { finished_at }),
-        ...(ready_at === undefined ? {} : { ready_at })
     })
-        .where('id', step.id)
         .where('status', 'pending')
-        .where('locked_by', step.locked_by);
-    /* eslint-enable camelcase */
-    return changes >= 1;
+        .whereIn('automation_run_id', trx('automation_runs').select('id').where('automation_id', automationId))
+        .where((builder) => {
+        builder.whereNull('locked_by').orWhere('locked_at', '<', staleLockCutoff);
+    });
 }
 async function loadAutomation(trx, automationId) {
     const row = await trx('automations')
-        .select('id', 'slug', 'name', 'status', 'created_at', 'updated_at')
+        .select('id', 'slug', 'name', 'description', 'status', 'created_at', 'updated_at')
         .where('id', automationId)
-        .first();
-    return row ?? null;
-}
-async function loadAutomationBySlug(trx, slug) {
-    const row = await trx('automations')
-        .select('id', 'slug', 'name', 'status', 'created_at', 'updated_at')
-        .where('slug', slug)
         .first();
     return row ?? null;
 }
 async function loadAutomations(trx) {
     return await trx('automations')
-        .select('id', 'slug', 'name', 'status', 'created_at', 'updated_at')
-        .orderBy('name');
+        .select('id', 'slug', 'name', 'description', 'status', 'created_at', 'updated_at')
+        .orderBy('created_at', 'desc')
+        .orderBy('id', 'desc');
 }
 async function updateAutomation(trx, automation) {
     await trx('automations')
         .update({
+        name: automation.name,
+        description: automation.description,
         status: automation.status,
-        updated_at: automation.updated_at
+        updated_at: automation.updated_at,
     })
         .where('id', automation.id);
     return requireAutomation(await loadAutomation(trx, automation.id), automation.id);
 }
-async function replaceAutomationGraph(trx, automationId, submittedActions, edges) {
+async function replaceAutomationGraph(repository2, trx, automationId, submittedActions, edges) {
     const existingActions = await loadAutomationActionRows(trx, automationId);
-    const existingActionById = new Map(existingActions.map(action => [action.id, action]));
-    const actions = await resolveEmailDesignSettingIds(trx, submittedActions);
-    const submittedActionIds = new Set(actions.map(action => action.id));
+    const existingActionById = new Map(existingActions.map((action) => [action.id, action]));
+    const actions = (await resolveEmailDesignSettingIds(trx, submittedActions)).map(formatActionOnWrite);
+    const submittedActionIds = new Set(actions.map((action) => action.id));
     const actionIdsWithOwners = await loadActionIdsWithOwners(trx, [...submittedActionIds]);
-    const latestRevisionByActionId = new Map((await loadLatestActionRevisions(trx, [...submittedActionIds])).map(revision => [revision.action_id, revision]));
-    const now = toDatabaseDate(new Date());
+    const latestRevisionByActionId = new Map((await loadLatestActionRevisions(trx, [...submittedActionIds])).map((revision) => [
+        revision.action_id,
+        revision,
+    ]));
+    const nowDate = new Date();
+    const now = (0, date_1.toDatabaseDate)(nowDate);
     const actionsToInsert = [];
     const revisionsToInsert = [];
     for (const action of actions) {
@@ -639,9 +842,9 @@ async function replaceAutomationGraph(trx, automationId, submittedActions, edges
             if (existingAction.type !== action.type) {
                 throw new errors_1.default.ValidationError({
                     message: (0, tpl_1.default)(messages.conflictingAutomationActionType, {
-                        actionId: action.id
+                        actionId: action.id,
                     }),
-                    property: 'actions.type'
+                    property: 'actions.type',
                 });
             }
         }
@@ -649,17 +852,17 @@ async function replaceAutomationGraph(trx, automationId, submittedActions, edges
             if (actionIdsWithOwners.has(action.id)) {
                 throw new errors_1.default.ValidationError({
                     message: (0, tpl_1.default)(messages.conflictingAutomationActionId, {
-                        actionId: action.id
+                        actionId: action.id,
                     }),
-                    property: 'actions.id'
+                    property: 'actions.id',
                 });
             }
             actionsToInsert.push({
                 id: action.id,
-                created_at: now,
-                updated_at: now,
+                created_at: nowDate,
+                updated_at: nowDate,
                 automation_id: automationId,
-                type: action.type
+                type: action.type,
             });
         }
         const latestRevision = latestRevisionByActionId.get(action.id);
@@ -667,34 +870,51 @@ async function replaceAutomationGraph(trx, automationId, submittedActions, edges
             revisionsToInsert.push({
                 actionId: action.id,
                 action,
-                createdAt: getNextRevisionCreatedAt(latestRevision?.created_at ?? null, now)
+                createdAt: getNextRevisionCreatedAt(latestRevision?.created_at ?? null, now),
             });
         }
     }
-    await insertActions(trx, actionsToInsert);
+    await repository2.insertActions(trx, actionsToInsert);
     await insertActionRevisions(trx, revisionsToInsert);
     const actionIdsToSoftDelete = existingActions
-        .filter(existingAction => !submittedActionIds.has(existingAction.id))
-        .map(existingAction => existingAction.id);
+        .filter((existingAction) => !submittedActionIds.has(existingAction.id))
+        .map((existingAction) => existingAction.id);
     await softDeleteActions(trx, actionIdsToSoftDelete, now);
     await deleteAutomationEdges(trx, automationId);
     await insertActionEdges(trx, edges);
 }
+function formatActionOnWrite(action) {
+    if (action.type !== 'send_email') {
+        return action;
+    }
+    return {
+        ...action,
+        data: {
+            ...action.data,
+            email_lexical: url_utils_1.default.lexicalToTransformReady(action.data.email_lexical, {
+                nodes: lexical_1.default.nodes,
+                transformMap: lexical_1.default.urlTransformMap,
+            }),
+        },
+    };
+}
 async function resolveEmailDesignSettingIds(trx, actions) {
-    if (!actions.some(action => action.type === 'send_email' && action.data.email_design_setting_id === DEFAULT_EMAIL_DESIGN_SETTING_REFERENCE)) {
+    if (!actions.some((action) => action.type === 'send_email' &&
+        action.data.email_design_setting_id === constants_1.DEFAULT_EMAIL_DESIGN_SETTING_SLUG)) {
         return [...actions];
     }
     const defaultEmailDesignSettingId = await loadDefaultEmailDesignSettingId(trx);
     return actions.map((action) => {
-        if (action.type !== 'send_email' || action.data.email_design_setting_id !== DEFAULT_EMAIL_DESIGN_SETTING_REFERENCE) {
+        if (action.type !== 'send_email' ||
+            action.data.email_design_setting_id !== constants_1.DEFAULT_EMAIL_DESIGN_SETTING_SLUG) {
             return action;
         }
         return {
             ...action,
             data: {
                 ...action.data,
-                email_design_setting_id: defaultEmailDesignSettingId
-            }
+                email_design_setting_id: defaultEmailDesignSettingId,
+            },
         };
     });
 }
@@ -705,7 +925,7 @@ async function loadDefaultEmailDesignSettingId(trx) {
         .first();
     if (!row?.id) {
         throw new errors_1.default.InternalServerError({
-            message: (0, tpl_1.default)(messages.defaultEmailDesignSettingNotFound)
+            message: (0, tpl_1.default)(messages.defaultEmailDesignSettingNotFound),
         });
     }
     return row.id;
@@ -720,41 +940,35 @@ async function loadActionIdsWithOwners(trx, actionIds) {
     if (actionIds.length === 0) {
         return new Set();
     }
-    const rows = await trx('automation_actions')
-        .select('id')
-        .whereIn('id', actionIds);
-    return new Set(rows.map(row => row.id));
-}
-async function insertActions(trx, actions) {
-    if (actions.length === 0) {
-        return;
-    }
-    await trx('automation_actions').insert(actions);
+    const rows = await trx('automation_actions').select('id').whereIn('id', actionIds);
+    return new Set(rows.map((row) => row.id));
 }
 function shouldInsertActionRevision(action, latestRevision) {
     if (!latestRevision) {
         return true;
     }
-    return !(0, dequal_1.dequal)(buildRevisionActionData(action, latestRevision), action.data);
+    return !(0, node_util_1.isDeepStrictEqual)(buildRevisionActionData(action, latestRevision), action.data);
 }
 function buildRevisionActionData(action, revision) {
     switch (action.type) {
         case 'wait':
             return {
-                wait_hours: revision.wait_hours
+                wait_hours: revision.wait_hours,
             };
         case 'send_email':
             return {
                 email_subject: revision.email_subject,
                 email_lexical: revision.email_lexical,
-                email_design_setting_id: revision.email_design_setting_id
+                email_design_setting_id: revision.email_design_setting_id,
             };
+        /* v8 ignore start -- @preserve */
         default: {
             const _exhaustive = action;
             throw new errors_1.default.InternalServerError({
-                message: `Unhandled action type: ${_exhaustive}`
+                message: `Unhandled action type: ${_exhaustive}`,
             });
         }
+        /* v8 ignore stop -- @preserve */
     }
 }
 async function loadLatestActionRevisions(trx, actionIds) {
@@ -770,8 +984,7 @@ async function loadLatestActionRevisions(trx, actionIds) {
     return await trx('automation_action_revisions')
         .select('automation_action_revisions.action_id', 'automation_action_revisions.created_at', 'automation_action_revisions.wait_hours', 'automation_action_revisions.email_subject', 'automation_action_revisions.email_lexical', 'automation_action_revisions.email_design_setting_id')
         .innerJoin(latestRevisionDates, function () {
-        this.on('automation_action_revisions.action_id', 'latest_revision_dates.action_id')
-            .andOn('automation_action_revisions.created_at', 'latest_revision_dates.created_at');
+        this.on('automation_action_revisions.action_id', 'latest_revision_dates.action_id').andOn('automation_action_revisions.created_at', 'latest_revision_dates.created_at');
     });
 }
 async function softDeleteActions(trx, actionIds, deletedAt) {
@@ -781,7 +994,7 @@ async function softDeleteActions(trx, actionIds, deletedAt) {
     await trx('automation_actions')
         .update({
         deleted_at: deletedAt,
-        updated_at: deletedAt
+        updated_at: deletedAt,
     })
         .whereIn('id', actionIds);
 }
@@ -793,14 +1006,14 @@ async function insertActionRevisions(trx, revisions) {
 }
 function getNextRevisionCreatedAt(latestCreatedAt, requestedCreatedAt) {
     if (!latestCreatedAt) {
-        return toDatabaseDate(requestedCreatedAt);
+        return (0, date_1.toDatabaseDate)(requestedCreatedAt);
     }
-    const requestedTime = new Date(requestedCreatedAt).getTime();
-    const latestTime = new Date(latestCreatedAt).getTime();
+    const requestedTime = (0, date_1.fromDatabaseDate)(requestedCreatedAt).getTime();
+    const latestTime = (0, date_1.fromDatabaseDate)(latestCreatedAt).getTime();
     if (requestedTime > latestTime) {
-        return toDatabaseDate(requestedCreatedAt);
+        return (0, date_1.toDatabaseDate)(requestedCreatedAt);
     }
-    return toDatabaseDate(new Date(latestTime + 1000));
+    return (0, date_1.toDatabaseDate)(new Date(latestTime + 1000));
 }
 function buildActionRevision(actionId, action, createdAt) {
     switch (action.type) {
@@ -812,7 +1025,7 @@ function buildActionRevision(actionId, action, createdAt) {
                 wait_hours: action.data.wait_hours,
                 email_subject: null,
                 email_lexical: null,
-                email_design_setting_id: null
+                email_design_setting_id: null,
             };
         case 'send_email':
             return {
@@ -822,48 +1035,61 @@ function buildActionRevision(actionId, action, createdAt) {
                 wait_hours: null,
                 email_subject: action.data.email_subject,
                 email_lexical: action.data.email_lexical,
-                email_design_setting_id: action.data.email_design_setting_id
+                email_design_setting_id: action.data.email_design_setting_id,
             };
+        /* v8 ignore start -- @preserve */
         default: {
             const _exhaustive = action;
             throw new errors_1.default.InternalServerError({
-                message: `Unexpected action type ${_exhaustive}`
+                message: `Unexpected action type ${_exhaustive}`,
             });
         }
+        /* v8 ignore stop -- @preserve */
     }
 }
 async function deleteAutomationEdges(trx, automationId) {
     await trx('automation_action_edges')
         .delete()
-        .whereIn('source_action_id', trx('automation_actions')
-        .select('id')
-        .where('automation_id', automationId));
+        .whereIn('source_action_id', trx('automation_actions').select('id').where('automation_id', automationId));
 }
 async function insertActionEdges(trx, edges) {
     if (edges.length === 0) {
         return;
     }
-    await trx('automation_action_edges').insert(edges.map(edge => ({
+    await trx('automation_action_edges').insert(edges.map((edge) => ({
         source_action_id: edge.source_action_id,
-        target_action_id: edge.target_action_id
+        target_action_id: edge.target_action_id,
     })));
 }
 function requireAutomation(automation, id) {
     if (!automation) {
         throw new errors_1.default.InternalServerError({
-            message: `Updated automation "${id}" could not be loaded.`
+            message: `Updated automation "${id}" could not be loaded.`,
         });
     }
     return automation;
 }
-async function buildAutomation(trx, automation) {
+async function loadTriggerRules(trx, automationId) {
+    return (await trx('automation_trigger_rules')
+        .select('trigger_type', 'scope', 'product_id', 'direction', 'label_id')
+        .where('automation_id', automationId)
+        .orderBy(['product_id', 'direction'])).map((rule) => trigger_rules_1.automationTriggerRuleDefinitionSchema.parse(rule));
+}
+async function buildAutomation(repository2, trx, automation) {
     const actionRows = await loadActionRows(trx, automation.id);
-    const actionStats = await loadActionStats(trx, actionRows.map(row => row.id));
-    const edgeRows = await loadEdgeRows(trx, automation.id);
+    const actionStats = await loadActionStats(trx, actionRows.map((row) => row.id));
+    const edgeRows = await repository2.loadEdgeRows(trx, automation.id);
+    const rules = await loadTriggerRules(trx, automation.id);
+    if (rules.length === 0) {
+        throw new errors_1.default.InternalServerError({
+            message: `No trigger rules for automation ${automation.id}`,
+        });
+    }
     return {
         ...buildAutomationSummary(automation),
-        actions: actionRows.map(row => buildActionPayload(row, actionStats.get(row.id) ?? null)),
-        edges: edgeRows.map(row => buildEdgePayload(row))
+        trigger_rules: rules,
+        actions: actionRows.map((row) => buildActionPayload(row, actionStats.get(row.id) ?? null)),
+        edges: edgeRows.map((row) => buildEdgePayload(row)),
     };
 }
 function buildAutomationSummary(automation) {
@@ -871,13 +1097,14 @@ function buildAutomationSummary(automation) {
         id: automation.id,
         slug: automation.slug,
         name: automation.name,
+        description: automation.description,
         status: automation.status,
         created_at: serializeDate(automation.created_at),
-        updated_at: serializeDate(automation.updated_at)
+        updated_at: serializeDate(automation.updated_at),
     };
 }
 function serializeDate(date) {
-    const normalizedDate = new Date(date);
+    const normalizedDate = (0, date_1.fromDatabaseDate)(date);
     normalizedDate.setMilliseconds(0);
     return normalizedDate.toISOString();
 }
@@ -887,13 +1114,8 @@ async function loadActionRows(trx, automationId) {
         .innerJoin('automation_action_revisions as r', 'r.action_id', 'a.id')
         .where('a.automation_id', automationId)
         .whereNull('a.deleted_at')
-        .where('r.created_at', trx('automation_action_revisions')
-        .max('created_at')
-        .where('action_id', trx.ref('a.id')))
-        .orderBy([
-        'a.created_at',
-        'a.id'
-    ]);
+        .where('r.created_at', trx('automation_action_revisions').max('created_at').where('action_id', trx.ref('a.id')))
+        .orderBy(['a.created_at', 'a.id']);
 }
 async function loadActionStats(trx, actionIds) {
     if (actionIds.length === 0) {
@@ -902,32 +1124,13 @@ async function loadActionStats(trx, actionIds) {
     const rows = await trx('automation_action_revisions')
         .select('action_id')
         .sum({
+        email_clicked_count: 'email_clicked_count',
         email_sent_count: 'email_sent_count',
-        email_opened_count: 'email_opened_count'
+        email_opened_count: 'email_opened_count',
     })
         .whereIn('action_id', actionIds)
         .groupBy('action_id');
-    return new Map(rows.map(row => [row.action_id, buildEmailStats(row)]));
-}
-async function loadEdgeRows(trx, automationId) {
-    return await trx('automation_action_edges as e')
-        .select('e.source_action_id', 'e.target_action_id')
-        .innerJoin('automation_actions as source_action', (join) => {
-        join
-            .on('source_action.id', 'e.source_action_id')
-            .onNull('source_action.deleted_at');
-    })
-        .innerJoin('automation_actions as target_action', (join) => {
-        join
-            .on('target_action.id', 'e.target_action_id')
-            .onNull('target_action.deleted_at')
-            .on('target_action.automation_id', 'source_action.automation_id');
-    })
-        .where('source_action.automation_id', automationId)
-        .orderBy([
-        'e.source_action_id',
-        'e.target_action_id'
-    ]);
+    return new Map(rows.map((row) => [row.action_id, buildEmailStats(row)]));
 }
 function buildActionPayload(row, stats) {
     switch (row.type) {
@@ -936,8 +1139,8 @@ function buildActionPayload(row, stats) {
                 id: row.id,
                 type: 'wait',
                 data: {
-                    wait_hours: requireValue(row, 'wait_hours')
-                }
+                    wait_hours: requireValue(row, 'wait_hours'),
+                },
             };
         case 'send_email':
             return {
@@ -945,41 +1148,41 @@ function buildActionPayload(row, stats) {
                 type: 'send_email',
                 data: {
                     email_subject: requireValue(row, 'email_subject'),
-                    email_lexical: requireValue(row, 'email_lexical'),
-                    email_design_setting_id: requireValue(row, 'email_design_setting_id')
+                    email_lexical: url_utils_1.default.transformReadyToAbsolute(requireValue(row, 'email_lexical')),
+                    email_design_setting_id: requireValue(row, 'email_design_setting_id'),
                 },
-                stats: stats ?? EMPTY_EMAIL_STATS
+                stats: stats ?? EMPTY_EMAIL_STATS,
             };
     }
 }
 const EMPTY_EMAIL_STATS = {
+    email_clicked_count: 0,
     email_sent_count: 0,
     email_opened_count: 0,
     opened_rate: null,
-    clicked_rate: null
+    clicked_rate: null,
 };
 function buildEmailStats(row) {
+    const emailClickedCount = row.email_clicked_count ?? 0;
     const emailSentCount = row.email_sent_count ?? 0;
     const emailOpenedCount = row.email_opened_count ?? 0;
     return {
+        email_clicked_count: emailClickedCount,
         email_sent_count: emailSentCount,
         email_opened_count: emailOpenedCount,
-        opened_rate: emailSentCount
-            ? Math.round(emailOpenedCount / emailSentCount * 100)
-            : null,
-        // TODO(NY-1387) Populate clicked_rate once click tracking is implemented.
-        clicked_rate: null
+        opened_rate: emailSentCount ? Math.round((emailOpenedCount / emailSentCount) * 100) : null,
+        clicked_rate: emailSentCount ? Math.round((emailClickedCount / emailSentCount) * 100) : null,
     };
 }
 function requireValue(row, field) {
     const value = row[field];
-    if ((value === null) || (value === undefined)) {
+    if (value === null || value === undefined) {
         throw new errors_1.default.InternalServerError({
             message: (0, tpl_1.default)(messages.invalidAutomationActionRevision, {
                 actionId: row.id,
                 actionType: row.type,
-                field
-            })
+                field,
+            }),
         });
     }
     return value;
@@ -987,7 +1190,7 @@ function requireValue(row, field) {
 function buildEdgePayload(edge) {
     return {
         source_action_id: edge.source_action_id,
-        target_action_id: edge.target_action_id
+        target_action_id: edge.target_action_id,
     };
 }
 function buildPagination(total) {
@@ -997,6 +1200,36 @@ function buildPagination(total) {
         limit: 'all',
         total,
         prev: null,
-        next: null
+        next: null,
     };
+}
+async function validateTriggerReferences(trx, rules) {
+    for (const rule of rules) {
+        switch (rule.trigger_type) {
+            case 'free_signup':
+            case 'paid_subscription_started':
+            case 'paid_subscription_changed':
+                break;
+            case 'label_added': {
+                const label = await trx('labels')
+                    .select('id')
+                    .where('id', rule.label_id)
+                    .forUpdate()
+                    .first();
+                if (!label) {
+                    throw new errors_1.default.ValidationError({
+                        message: 'Trigger label must exist.',
+                        property: 'trigger_rules',
+                    });
+                }
+                break;
+            }
+            default: {
+                const _exhaustive = rule;
+                throw new errors_1.default.InternalServerError({
+                    message: `Unexpected automation trigger rule: ${_exhaustive}`,
+                });
+            }
+        }
+    }
 }

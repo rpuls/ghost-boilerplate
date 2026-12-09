@@ -6,7 +6,7 @@ const dotenv = require('dotenv');
 
 const envPath = path.join(__dirname, '..', '.env');
 if (fs.existsSync(envPath)) {
-  dotenv.config({path: envPath});
+  dotenv.config({path: envPath, quiet: true});
 }
 
 const configPath = path.join(__dirname, '..', 'config.production.json');

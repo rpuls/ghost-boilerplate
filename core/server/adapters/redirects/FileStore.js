@@ -30,9 +30,7 @@ class FileStore extends adapter_base_redirects_1.RedirectsStoreBase {
             return [];
         }
         const content = await fs_extra_1.default.readFile(existingPath, 'utf-8');
-        return path_1.default.extname(existingPath) === '.yaml'
-            ? (0, redirect_config_parser_1.parseYaml)(content)
-            : (0, redirect_config_parser_1.parseJson)(content);
+        return path_1.default.extname(existingPath) === '.yaml' ? (0, redirect_config_parser_1.parseYaml)(content) : (0, redirect_config_parser_1.parseJson)(content);
     }
     async replaceAll(redirects) {
         const existingPath = await this._findExistingFile();

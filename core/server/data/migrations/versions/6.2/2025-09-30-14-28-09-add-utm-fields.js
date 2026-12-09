@@ -1,24 +1,10 @@
-const {combineNonTransactionalMigrations, createAddColumnMigration} = require('../../utils');
-
-module.exports = combineNonTransactionalMigrations(
-    // members_created_events
-    createAddColumnMigration('members_created_events', 'utm_source', {type: 'string', maxlength: 191, nullable: true}, {algorithm: 'auto'}),
-    createAddColumnMigration('members_created_events', 'utm_medium', {type: 'string', maxlength: 191, nullable: true}, {algorithm: 'auto'}),
-    createAddColumnMigration('members_created_events', 'utm_campaign', {type: 'string', maxlength: 191, nullable: true}, {algorithm: 'auto'}),
-    createAddColumnMigration('members_created_events', 'utm_term', {type: 'string', maxlength: 191, nullable: true}, {algorithm: 'auto'}),
-    createAddColumnMigration('members_created_events', 'utm_content', {type: 'string', maxlength: 191, nullable: true}, {algorithm: 'auto'}),
-
-    // members_subscription_created_events
-    createAddColumnMigration('members_subscription_created_events', 'utm_source', {type: 'string', maxlength: 191, nullable: true}, {algorithm: 'auto'}),
-    createAddColumnMigration('members_subscription_created_events', 'utm_medium', {type: 'string', maxlength: 191, nullable: true}, {algorithm: 'auto'}),
-    createAddColumnMigration('members_subscription_created_events', 'utm_campaign', {type: 'string', maxlength: 191, nullable: true}, {algorithm: 'auto'}),
-    createAddColumnMigration('members_subscription_created_events', 'utm_term', {type: 'string', maxlength: 191, nullable: true}, {algorithm: 'auto'}),
-    createAddColumnMigration('members_subscription_created_events', 'utm_content', {type: 'string', maxlength: 191, nullable: true}, {algorithm: 'auto'}),
-
-    // donation_payment_events
-    createAddColumnMigration('donation_payment_events', 'utm_source', {type: 'string', maxlength: 191, nullable: true}, {algorithm: 'auto'}),
-    createAddColumnMigration('donation_payment_events', 'utm_medium', {type: 'string', maxlength: 191, nullable: true}, {algorithm: 'auto'}),
-    createAddColumnMigration('donation_payment_events', 'utm_campaign', {type: 'string', maxlength: 191, nullable: true}, {algorithm: 'auto'}),
-    createAddColumnMigration('donation_payment_events', 'utm_term', {type: 'string', maxlength: 191, nullable: true}, {algorithm: 'auto'}),
-    createAddColumnMigration('donation_payment_events', 'utm_content', {type: 'string', maxlength: 191, nullable: true}, {algorithm: 'auto'})
-);
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+const utils_1 = require("../../utils");
+exports.default = (0, utils_1.combineNonTransactionalMigrations)(
+// members_created_events
+(0, utils_1.createAddColumnMigration)('members_created_events', 'utm_source', { type: 'string', maxlength: 191, nullable: true }, { algorithm: 'auto' }), (0, utils_1.createAddColumnMigration)('members_created_events', 'utm_medium', { type: 'string', maxlength: 191, nullable: true }, { algorithm: 'auto' }), (0, utils_1.createAddColumnMigration)('members_created_events', 'utm_campaign', { type: 'string', maxlength: 191, nullable: true }, { algorithm: 'auto' }), (0, utils_1.createAddColumnMigration)('members_created_events', 'utm_term', { type: 'string', maxlength: 191, nullable: true }, { algorithm: 'auto' }), (0, utils_1.createAddColumnMigration)('members_created_events', 'utm_content', { type: 'string', maxlength: 191, nullable: true }, { algorithm: 'auto' }), 
+// members_subscription_created_events
+(0, utils_1.createAddColumnMigration)('members_subscription_created_events', 'utm_source', { type: 'string', maxlength: 191, nullable: true }, { algorithm: 'auto' }), (0, utils_1.createAddColumnMigration)('members_subscription_created_events', 'utm_medium', { type: 'string', maxlength: 191, nullable: true }, { algorithm: 'auto' }), (0, utils_1.createAddColumnMigration)('members_subscription_created_events', 'utm_campaign', { type: 'string', maxlength: 191, nullable: true }, { algorithm: 'auto' }), (0, utils_1.createAddColumnMigration)('members_subscription_created_events', 'utm_term', { type: 'string', maxlength: 191, nullable: true }, { algorithm: 'auto' }), (0, utils_1.createAddColumnMigration)('members_subscription_created_events', 'utm_content', { type: 'string', maxlength: 191, nullable: true }, { algorithm: 'auto' }), 
+// donation_payment_events
+(0, utils_1.createAddColumnMigration)('donation_payment_events', 'utm_source', { type: 'string', maxlength: 191, nullable: true }, { algorithm: 'auto' }), (0, utils_1.createAddColumnMigration)('donation_payment_events', 'utm_medium', { type: 'string', maxlength: 191, nullable: true }, { algorithm: 'auto' }), (0, utils_1.createAddColumnMigration)('donation_payment_events', 'utm_campaign', { type: 'string', maxlength: 191, nullable: true }, { algorithm: 'auto' }), (0, utils_1.createAddColumnMigration)('donation_payment_events', 'utm_term', { type: 'string', maxlength: 191, nullable: true }, { algorithm: 'auto' }), (0, utils_1.createAddColumnMigration)('donation_payment_events', 'utm_content', { type: 'string', maxlength: 191, nullable: true }, { algorithm: 'auto' }));

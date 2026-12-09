@@ -14,5 +14,5 @@ function generateGiftLinkToken() {
 }
 exports.GiftLink = zod_1.z.object({
     token: exports.GiftLinkToken,
-    createdAt: zod_1.z.date()
+    createdAt: zod_1.z.date(),
 });

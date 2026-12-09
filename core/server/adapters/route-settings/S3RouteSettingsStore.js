@@ -55,15 +55,21 @@ const messages = {
     missingDefaultSettingsBasePath: 'S3RouteSettingsStore requires a defaultSettingsBasePath',
     partialCredentials: 'S3RouteSettingsStore requires both accessKeyId and secretAccessKey when either is provided',
     missingResponseBody: 'S3 GetObject returned no body',
-    ensureDefaults: 'Error trying to access the default settings file in {path}.'
+    ensureDefaults: 'Error trying to access the default settings file in {path}.',
+    requestFailed: 'Something went wrong, please try again.',
 };
 const stripLeadingAndTrailingSlashes = (value = '') => value.replace(/^\/+|\/+$/g, '');
-const configSchema = zod_1.z.object({
-    bucket: zod_1.z.string({ error: (0, tpl_1.default)(messages.missingBucket) }).min(1, { error: (0, tpl_1.default)(messages.missingBucket) }),
-    staticFileURLPrefix: zod_1.z.string({ error: (0, tpl_1.default)(messages.missingStaticFileURLPrefix) })
+const configSchema = zod_1.z
+    .object({
+    bucket: zod_1.z
+        .string({ error: (0, tpl_1.default)(messages.missingBucket) })
+        .min(1, { error: (0, tpl_1.default)(messages.missingBucket) }),
+    staticFileURLPrefix: zod_1.z
+        .string({ error: (0, tpl_1.default)(messages.missingStaticFileURLPrefix) })
         .transform(stripLeadingAndTrailingSlashes)
-        .refine(value => value.length > 0, { error: (0, tpl_1.default)(messages.missingStaticFileURLPrefix) }),
-    defaultSettingsBasePath: zod_1.z.string({ error: (0, tpl_1.default)(messages.missingDefaultSettingsBasePath) })
+        .refine((value) => value.length > 0, { error: (0, tpl_1.default)(messages.missingStaticFileURLPrefix) }),
+    defaultSettingsBasePath: zod_1.z
+        .string({ error: (0, tpl_1.default)(messages.missingDefaultSettingsBasePath) })
         .min(1, { error: (0, tpl_1.default)(messages.missingDefaultSettingsBasePath) }),
     tenantPrefix: zod_1.z.string().transform(stripLeadingAndTrailingSlashes).optional(),
     region: zod_1.z.string().optional(),
@@ -71,8 +77,9 @@ const configSchema = zod_1.z.object({
     forcePathStyle: zod_1.z.boolean().optional(),
     accessKeyId: zod_1.z.string().optional(),
     secretAccessKey: zod_1.z.string().optional(),
-    sessionToken: zod_1.z.string().optional()
-}).refine((config) => {
+    sessionToken: zod_1.z.string().optional(),
+})
+    .refine((config) => {
     const hasAccessKey = Boolean(config.accessKeyId);
     const hasSecretKey = Boolean(config.secretAccessKey);
     const hasSessionToken = Boolean(config.sessionToken);
@@ -80,7 +87,7 @@ const configSchema = zod_1.z.object({
     return !((hasAccessKey || hasSecretKey || hasSessionToken) && !hasCredentialPair);
 }, { error: (0, tpl_1.default)(messages.partialCredentials) });
 /**
- * Remote store for route settings backed by an S3-compatible bucket (MinIO in
+ * Remote store for route settings backed by an S3-compatible bucket (VersityGW in
  * tests, GCS in production). Reads and writes the operator's original
  * `routes.yaml` verbatim.
  */
@@ -94,7 +101,7 @@ class S3RouteSettingsStore extends adapter_base_route_settings_1.RouteSettingsSt
         const result = configSchema.safeParse(config);
         if (!result.success) {
             throw new errors.IncorrectUsageError({
-                message: [...new Set(result.error.issues.map(issue => issue.message))].join('; ')
+                message: [...new Set(result.error.issues.map((issue) => issue.message))].join('; '),
             });
         }
         return result.data;
@@ -113,13 +120,13 @@ class S3RouteSettingsStore extends adapter_base_route_settings_1.RouteSettingsSt
         const clientConfig = {
             region: options.region,
             endpoint: options.endpoint,
-            forcePathStyle: options.forcePathStyle
+            forcePathStyle: options.forcePathStyle,
         };
         if (hasCredentialPair) {
             clientConfig.credentials = {
                 accessKeyId: options.accessKeyId,
                 secretAccessKey: options.secretAccessKey,
-                sessionToken: options.sessionToken
+                sessionToken: options.sessionToken,
             };
         }
         // `s3Client` is a test-only injection seam — it never comes from config
@@ -133,11 +140,11 @@ class S3RouteSettingsStore extends adapter_base_route_settings_1.RouteSettingsSt
         try {
             const response = await this.client.send(new client_s3_1.GetObjectCommand({
                 Bucket: this.bucket,
-                Key: this.buildKey()
+                Key: this.buildKey(),
             }));
             if (!response.Body) {
                 throw new errors.InternalServerError({
-                    message: (0, tpl_1.default)(messages.missingResponseBody)
+                    message: (0, tpl_1.default)(messages.missingResponseBody),
                 });
             }
             body = await response.Body.transformToString('utf-8');
@@ -147,25 +154,30 @@ class S3RouteSettingsStore extends adapter_base_route_settings_1.RouteSettingsSt
                 const defaultContent = await this.readDefaultSettings();
                 return (0, route_settings_parser_1.parseRouteSettings)((0, yaml_parser_1.default)(defaultContent), defaultContent);
             }
-            throw err;
+            throw this._requestError(err);
         }
         return (0, route_settings_parser_1.parseRouteSettings)((0, yaml_parser_1.default)(body), body);
     }
     async replace(settings) {
         const key = this.buildKey();
-        if (await this._canonicalExists()) {
-            await this.client.send(new client_s3_1.CopyObjectCommand({
+        try {
+            if (await this._canonicalExists()) {
+                await this.client.send(new client_s3_1.CopyObjectCommand({
+                    Bucket: this.bucket,
+                    Key: (0, utils_1.getBackupRouteSettingsFilePath)(key),
+                    CopySource: `${this.bucket}/${key}`,
+                }));
+            }
+            await this.client.send(new client_s3_1.PutObjectCommand({
                 Bucket: this.bucket,
-                Key: (0, utils_1.getBackupRouteSettingsFilePath)(key),
-                CopySource: `${this.bucket}/${key}`
+                Key: key,
+                Body: settings.yamlSource,
+                ContentType: CONTENT_TYPE,
             }));
         }
-        await this.client.send(new client_s3_1.PutObjectCommand({
-            Bucket: this.bucket,
-            Key: key,
-            Body: settings.yamlSource,
-            ContentType: CONTENT_TYPE
-        }));
+        catch (err) {
+            throw this._requestError(err);
+        }
     }
     buildKey() {
         const parts = [this.tenantPrefix, this.staticFileURLPrefix, YAML_FILENAME].filter(Boolean);
@@ -175,7 +187,7 @@ class S3RouteSettingsStore extends adapter_base_route_settings_1.RouteSettingsSt
         try {
             await this.client.send(new client_s3_1.HeadObjectCommand({
                 Bucket: this.bucket,
-                Key: this.buildKey()
+                Key: this.buildKey(),
             }));
             return true;
         }
@@ -183,8 +195,18 @@ class S3RouteSettingsStore extends adapter_base_route_settings_1.RouteSettingsSt
             if (this._isNotFound(err)) {
                 return false;
             }
-            throw err;
+            throw this._requestError(err);
         }
+    }
+    _requestError(err) {
+        // This store's own errors already say what went wrong; re-wrapping would hide it.
+        if (err instanceof errors.InternalServerError) {
+            return err;
+        }
+        return new errors.InternalServerError({
+            message: (0, tpl_1.default)(messages.requestFailed),
+            err: err,
+        });
     }
     async readDefaultSettings() {
         const defaultFilePath = path_1.default.join(this.defaultSettingsBasePath, DEFAULT_SETTINGS_FILENAME);
@@ -195,7 +217,7 @@ class S3RouteSettingsStore extends adapter_base_route_settings_1.RouteSettingsSt
             throw new errors.InternalServerError({
                 message: (0, tpl_1.default)(messages.ensureDefaults, { path: this.defaultSettingsBasePath }),
                 err: err,
-                context: err.path
+                context: err.path,
             });
         }
     }

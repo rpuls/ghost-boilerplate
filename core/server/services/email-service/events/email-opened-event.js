@@ -1,49 +1,21 @@
-module.exports = class EmailOpenedEvent {
-    /**
-     * @readonly
-     * @type {string}
-     */
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.EmailOpenedEvent = void 0;
+class EmailOpenedEvent {
     email;
-
-    /**
-     * @readonly
-     * @type {string}
-     */
     memberId;
-
-    /**
-     * @readonly
-     * @type {string}
-     */
     emailId;
-
-    /**
-     * @readonly
-     * @type {string}
-     */
     emailRecipientId;
-
-    /**
-     * @readonly
-     * @type {Date}
-     */
     timestamp;
-
-    /**
-     * @private
-     */
-    constructor({email, memberId, emailId, emailRecipientId, timestamp}) {
+    constructor({ email, memberId, emailId, emailRecipientId, timestamp, }) {
         this.memberId = memberId;
         this.emailId = emailId;
         this.emailRecipientId = emailRecipientId;
         this.email = email;
         this.timestamp = timestamp;
     }
-
     static create(data) {
-        return new EmailOpenedEvent({
-            ...data,
-            timestamp: data.timestamp || new Date
-        });
+        return new EmailOpenedEvent({ ...data, timestamp: data.timestamp || new Date() });
     }
-};
+}
+exports.EmailOpenedEvent = EmailOpenedEvent;

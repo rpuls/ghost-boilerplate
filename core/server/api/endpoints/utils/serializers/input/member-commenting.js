@@ -6,7 +6,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const tpl_1 = __importDefault(require("@tryghost/tpl"));
 const errors_1 = __importDefault(require("@tryghost/errors"));
 const messages = {
-    invalidExpiresAt: 'expires_at must be a valid ISO 8601 date string'
+    invalidExpiresAt: 'expires_at must be a valid ISO 8601 date string',
 };
 // module.exports required - using `export` causes the module to fail to register
 // with the serializer layer as it's loaded via require()
@@ -17,10 +17,10 @@ module.exports = {
             if (isNaN(parsed.getTime())) {
                 throw new errors_1.default.ValidationError({
                     message: (0, tpl_1.default)(messages.invalidExpiresAt),
-                    property: 'expires_at'
+                    property: 'expires_at',
                 });
             }
             frame.data.expires_at = parsed;
         }
-    }
+    },
 };

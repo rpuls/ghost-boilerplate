@@ -1,3 +1,8 @@
-const {createDropColumnMigration} = require('../../utils');
-
-module.exports = createDropColumnMigration('comment_reports', 'reason', {type: 'text', maxlength: 65535, nullable: false});
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+const utils_1 = require("../../utils");
+exports.default = (0, utils_1.createDropColumnMigration)('comment_reports', 'reason', {
+    type: 'text',
+    maxlength: 65535,
+    nullable: false,
+});

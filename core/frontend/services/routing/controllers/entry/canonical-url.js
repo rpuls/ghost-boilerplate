@@ -9,7 +9,6 @@ const node_url_1 = require("node:url");
 function buildCanonicalUrl(req, entry) {
     return (0, node_url_1.format)({
         pathname: (0, node_url_1.parse)(entry.url).pathname,
-        search: (0, node_url_1.parse)(req.originalUrl).search
+        search: (0, node_url_1.parse)(req.originalUrl).search,
     });
 }
-;

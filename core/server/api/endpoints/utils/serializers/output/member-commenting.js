@@ -8,5 +8,5 @@ const members_1 = __importDefault(require("./members"));
 // with the web framework as it's loaded via require()
 module.exports = {
     disable: members_1.default.edit,
-    enable: members_1.default.edit
+    enable: members_1.default.edit,
 };

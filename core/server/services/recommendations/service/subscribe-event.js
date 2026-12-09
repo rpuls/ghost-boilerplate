@@ -25,7 +25,7 @@ class SubscribeEvent {
             id,
             recommendationId: data.recommendationId,
             memberId: data.memberId,
-            createdAt: data.createdAt ?? new Date()
+            createdAt: data.createdAt ?? new Date(),
         };
         return new SubscribeEvent(d);
     }

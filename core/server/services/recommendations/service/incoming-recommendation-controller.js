@@ -11,7 +11,10 @@ class IncomingRecommendationController {
         const options = new unsafe_data_1.UnsafeData(frame.options);
         const page = options.optionalKey('page')?.integer ?? 1;
         const limit = options.optionalKey('limit')?.integer ?? 5;
-        const { incomingRecommendations, meta } = await this.service.listIncomingRecommendations({ page, limit });
+        const { incomingRecommendations, meta } = await this.service.listIncomingRecommendations({
+            page,
+            limit,
+        });
         return this.#serialize(incomingRecommendations, meta);
     }
     #serialize(recommendations, meta) {
@@ -24,10 +27,10 @@ class IncomingRecommendationController {
                     featured_image: entity.featuredImage?.toString() ?? null,
                     favicon: entity.favicon?.toString() ?? null,
                     url: entity.url.toString(),
-                    recommending_back: !!entity.recommendingBack
+                    recommending_back: !!entity.recommendingBack,
                 };
             }),
-            meta
+            meta,
         };
     }
 }

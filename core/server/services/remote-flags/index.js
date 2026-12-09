@@ -40,10 +40,9 @@ exports.init = init;
 exports.stop = stop;
 exports.getInstance = getInstance;
 const logging_1 = __importDefault(require("@tryghost/logging"));
+const request_1 = __importDefault(require("@tryghost/request"));
 const remote_flags_service_1 = require("./remote-flags-service");
 const flagOverrides = __importStar(require("../../../shared/labs-flag-overrides"));
-// @tryghost/request ships no types; require() avoids an implicit-any under the strict tsconfig.
-const request = require('@tryghost/request');
 // Every site seeds a site_uuid setting, so it's a universal ramp key.
 const settingsCache = require('../../../shared/settings-cache');
 // Floor for the poll interval: many instances can share one manifest host, so a
@@ -75,7 +74,7 @@ function init(config) {
     }
     catch {
         logging_1.default.warn({
-            system: { event: 'remote_flags.invalid_url' }
+            system: { event: 'remote_flags.invalid_url' },
         }, `Remote feature flags url is not a valid URL, not starting: ${remoteFlags.url}`);
         return null;
     }
@@ -84,21 +83,23 @@ function init(config) {
     let pollInterval;
     const configuredInterval = remoteFlags.pollInterval;
     if (configuredInterval !== undefined && configuredInterval !== null) {
-        if (typeof configuredInterval === 'number' && Number.isFinite(configuredInterval) && configuredInterval >= MIN_POLL_INTERVAL_MS) {
+        if (typeof configuredInterval === 'number' &&
+            Number.isFinite(configuredInterval) &&
+            configuredInterval >= MIN_POLL_INTERVAL_MS) {
             pollInterval = configuredInterval;
         }
         else {
             logging_1.default.warn({
-                system: { event: 'remote_flags.invalid_poll_interval' }
+                system: { event: 'remote_flags.invalid_poll_interval' },
             }, `Remote feature flags pollInterval must be a number >= ${MIN_POLL_INTERVAL_MS}ms, using the default: ${configuredInterval}`);
         }
     }
     instance = new remote_flags_service_1.RemoteFlagsService({
         url,
         siteUuid,
-        applyOverrides: overrides => flagOverrides.replace(overrides),
-        request,
-        pollInterval
+        applyOverrides: (overrides) => flagOverrides.replace(overrides),
+        request: request_1.default,
+        pollInterval,
     });
     // Fire-and-forget: start() never rejects, so this won't block boot or throw unhandled.
     instance.start();

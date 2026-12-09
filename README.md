@@ -28,7 +28,7 @@
 
 This boilerplate is a pre-configured Ghost blog setup optimized for deployment on [Railway](https://railway.app?referralCode=-Yg50p). It is based on the published standalone Ghost source package, includes the full backend and admin dashboard, and keeps the simple Railway deployment flow from the earlier template while updating the codebase to Ghost 6.
 
-Updated to `version 6.54.0`
+Updated to `version 6.82.0`
 
 ## Preconfigured Features & Integrations
 
@@ -97,6 +97,8 @@ See [Ghost ActivityPub on Railway](docs/activitypub-railway.md) for the service
 layout, variables, domain cutover, and verification steps.
 
 ### Local Development
+
+Use Node.js 22.23.5 or newer on the Node 22 line. Railway picks the latest Node 22 automatically.
 
 1. Install dependencies:
 

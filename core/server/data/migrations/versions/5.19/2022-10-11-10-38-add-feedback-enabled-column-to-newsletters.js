@@ -1,7 +1,8 @@
-const {createAddColumnMigration} = require('../../utils');
-
-module.exports = createAddColumnMigration('newsletters', 'feedback_enabled', {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+const utils_1 = require("../../utils");
+exports.default = (0, utils_1.createAddColumnMigration)('newsletters', 'feedback_enabled', {
     type: 'boolean',
     nullable: false,
-    defaultTo: false
+    defaultTo: false,
 });

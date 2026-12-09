@@ -1,3 +1,4 @@
-const {createRenameColumnMigration} = require('../../utils');
-
-module.exports = createRenameColumnMigration('newsletters', 'title_color', 'post_title_color');
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+const utils_1 = require("../../utils");
+exports.default = (0, utils_1.createRenameColumnMigration)('newsletters', 'title_color', 'post_title_color');

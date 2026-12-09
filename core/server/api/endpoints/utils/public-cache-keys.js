@@ -1,10 +1,4 @@
 "use strict";
-/**
- * Cache-key data helpers shared by the public posts/pages endpoints. Every
- * dimension that changes what a read returns (requested options, the
- * requester's access level, gift-link access) must contribute to the key, or
- * a cached variant leaks across requests that should see different content.
- */
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.generateOptionsData = generateOptionsData;
 exports.generateAuthData = generateAuthData;
@@ -19,7 +13,7 @@ function generateOptionsData(frame, options) {
         }
         return {
             ...memo,
-            [option]: value
+            [option]: value,
         };
     }, {});
 }
@@ -27,8 +21,11 @@ function generateAuthData(frame) {
     const member = frame.options?.context?.member;
     if (member) {
         return {
+            // Transistor embeds contain the individual member UUID. Use null for
+            // UUID-less shims so they also avoid old entitlement-only cache entries.
+            uuid: member.uuid ?? null,
             free: member.status === 'free',
-            tiers: member.products?.map(product => product.slug).sort()
+            tiers: member.products?.map((product) => product.slug).sort(),
         };
     }
 }

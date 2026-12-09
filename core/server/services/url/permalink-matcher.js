@@ -1,8 +1,12 @@
 "use strict";
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.matchPermalink = matchPermalink;
 exports.toLookupParams = toLookupParams;
-const routeMatch = require('path-match')();
+const path_match_1 = __importDefault(require("path-match"));
+const routeMatch = (0, path_match_1.default)();
 const SUPPORTED_TOKENS = new Set([
     'id',
     'slug',
@@ -10,19 +14,21 @@ const SUPPORTED_TOKENS = new Set([
     'month',
     'day',
     'primary_tag',
-    'primary_author'
+    'primary_author',
 ]);
 const FIELD_VALIDATORS = {
     id: /^[0-9a-f]{24}$/i,
     year: /^\d{4}$/,
     month: /^\d{2}$/,
-    day: /^\d{2}$/
+    day: /^\d{2}$/,
 };
 const TOKEN = /:([A-Za-z_]\w*)/g;
 const PARAM = /:([A-Za-z_]\w*)(?:\([^)]*\))?[+*?]?/g;
 const BARE_PARAM = /:([A-Za-z_]\w*)(?![\w(])/g;
 function constrainHyphenatedPermalinkParams(permalink) {
-    return permalink.split('/').map((segment) => {
+    return permalink
+        .split('/')
+        .map((segment) => {
         if (!segment.includes('-')) {
             return segment;
         }
@@ -32,11 +38,12 @@ function constrainHyphenatedPermalinkParams(permalink) {
         }
         return segment.replace(BARE_PARAM, (match, ...args) => {
             const offset = args[args.length - 2];
-            const index = params.findIndex(param => param.index === offset);
+            const index = params.findIndex((param) => param.index === offset);
             const isLastParamInSegment = index === params.length - 1;
             return `${match}${isLastParamInSegment ? '([^/]+)' : '([^-/]+)'}`;
         });
-    }).join('/');
+    })
+        .join('/');
 }
 function hasOnlySupportedTokens(template) {
     for (const [, token] of template.matchAll(TOKEN)) {

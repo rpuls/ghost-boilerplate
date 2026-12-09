@@ -1,10 +1,6 @@
 <!doctype html>
 <html lang="en">
   <head>
-    <link rel="stylesheet" href="./assets/vendor-3bf602dfa6463c3400ffd81697767274.css">
-    <link rel="stylesheet" href="./assets/ghost-3063eae29e6c9cc6d6e7131928a27da0.css">
-    <meta name="ghost-admin/config/environment" content="%7B%22modulePrefix%22%3A%22ghost-admin%22%2C%22environment%22%3A%22production%22%2C%22editorUrl%22%3A%22%22%2C%22rootURL%22%3A%22%22%2C%22locationType%22%3A%22trailing-hash%22%2C%22EmberENV%22%3A%7B%22FEATURES%22%3A%7B%7D%2C%22EXTEND_PROTOTYPES%22%3A%7B%22Date%22%3Afalse%2C%22Array%22%3Atrue%2C%22String%22%3Atrue%2C%22Function%22%3Afalse%7D%2C%22_APPLICATION_TEMPLATE_WRAPPER%22%3Afalse%2C%22_JQUERY_INTEGRATION%22%3Atrue%2C%22_TEMPLATE_ONLY_GLIMMER_COMPONENTS%22%3Atrue%7D%2C%22APP%22%3A%7B%22version%22%3A%226.54%22%2C%22name%22%3A%22ghost-admin%22%7D%2C%22ember-simple-auth%22%3A%7B%7D%2C%22%40sentry%2Fember%22%3A%7B%22disablePerformance%22%3Atrue%2C%22sentry%22%3A%7B%7D%7D%2C%22ember-cli-mirage%22%3A%7B%22usingProxy%22%3Afalse%2C%22useDefaultPassthroughs%22%3Atrue%7D%2C%22exportApplicationGlobal%22%3Afalse%2C%22ember-load%22%3A%7B%22loadingIndicatorClass%22%3A%22ember-load-indicator%22%7D%2C%22editorFilename%22%3A%22koenig-lexical.umd.js%22%2C%22editorHash%22%3A%22293973f65e%22%2C%22activitypubFilename%22%3A%22activitypub.js%22%2C%22activitypubHash%22%3A%2201d9d91477%22%2C%22activitypubRemoteConfigUrl%22%3A%22%2F.ghost%2Factivitypub%2Fstable%2Fclient-config%22%7D">
-
     <meta charset="UTF-8" />
 
     <title>Ghost</title>
@@ -20,46 +16,248 @@
 
     <link rel="shortcut icon" href="./assets/favicon-C_q1KHzv.ico" />
     <link rel="apple-touch-icon" href="./assets/apple-touch-icon-DhO18_4B.png" />
-    <script type="module" crossorigin src="./assets/index-BBf502Wg.js"></script>
-    <link rel="modulepreload" crossorigin href="./assets/rolldown-runtime-DAXXjFlN.js">
-    <link rel="modulepreload" crossorigin href="./assets/react-Bb3IsNbi.js">
-    <link rel="modulepreload" crossorigin href="./assets/jsx-runtime-DX3WBWVO.js">
-    <link rel="modulepreload" crossorigin href="./assets/framework-provider-CmtnPXIT.js">
-    <link rel="modulepreload" crossorigin href="./assets/dist-Ndy-PuGN.js">
-    <link rel="modulepreload" crossorigin href="./assets/hooks-BApwwBE0.js">
-    <link rel="modulepreload" crossorigin href="./assets/dist-DGzPJ_bO.js">
-    <link rel="modulepreload" crossorigin href="./assets/dist-CQJY6SVY.js">
-    <link rel="modulepreload" crossorigin href="./assets/dist-P_ohUlTi.js">
-    <link rel="modulepreload" crossorigin href="./assets/Combination-CJG7Flp-.js">
-    <link rel="modulepreload" crossorigin href="./assets/preload-helper-DYl5dUZ5.js">
-    <link rel="modulepreload" crossorigin href="./assets/chunk-KS7C4IRE-DG9HTHQ3.js">
-    <link rel="modulepreload" crossorigin href="./assets/router-provider-C1R4AZ2o.js">
-    <link rel="modulepreload" crossorigin href="./assets/text-DwtjwGkh.js">
-    <link rel="modulepreload" crossorigin href="./assets/update-queries-C4CnvJaW.js">
-    <link rel="modulepreload" crossorigin href="./assets/users-CcSCQFcQ.js">
-    <link rel="stylesheet" crossorigin href="./assets/index-BCCZKxP2.css">
+
+    <!-- Center the loader before the app's stylesheet or JavaScript arrives. -->
+    <style>
+      body.react-admin > #boot-splash {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+    </style>
+    <script type="module" crossorigin src="./assets/index-A3Y_yFjB.js"></script>
+    <link rel="modulepreload" crossorigin href="./assets/react-DFHZ-wBR.js">
+    <link rel="modulepreload" crossorigin href="./assets/react-dom-SnO3ZWom.js">
+    <link rel="modulepreload" crossorigin href="./assets/jsx-runtime-C_PdNFfk.js">
+    <link rel="modulepreload" crossorigin href="./assets/framework-provider-CQqxd5Wx.js">
+    <link rel="modulepreload" crossorigin href="./assets/hooks-Cc71pssy.js">
+    <link rel="modulepreload" crossorigin href="./assets/src-CoPg2ZdF.js">
+    <link rel="modulepreload" crossorigin href="./assets/update-queries-1CGdpz7p.js">
+    <link rel="modulepreload" crossorigin href="./assets/users-Bz8eL1oy.js">
+    <link rel="modulepreload" crossorigin href="./assets/schemas-j7nO4pW9.js">
+    <link rel="modulepreload" crossorigin href="./assets/stats-D0M3vQ-V.js">
+    <link rel="modulepreload" crossorigin href="./assets/members-C_eiE-6o.js">
+    <link rel="modulepreload" crossorigin href="./assets/settings-Bfb7qCwt.js">
+    <link rel="modulepreload" crossorigin href="./assets/use-tinybird-token-WH3z9XwT.js">
+    <link rel="modulepreload" crossorigin href="./assets/use-tinybird-query-CYWrxU_A.js">
+    <link rel="modulepreload" crossorigin href="./assets/config-BM4CS7Go.js">
+    <link rel="modulepreload" crossorigin href="./assets/preload-helper-DSa19gJg.js">
+    <link rel="modulepreload" crossorigin href="./assets/chunk-Z7SQORRT-Bu306D5E.js">
+    <link rel="modulepreload" crossorigin href="./assets/shade-context-X_H_IUH6.js">
+    <link rel="modulepreload" crossorigin href="./assets/types-tDCnhhI9.js">
+    <link rel="modulepreload" crossorigin href="./assets/stack-CMiowN9E.js">
+    <link rel="modulepreload" crossorigin href="./assets/router-provider-BsB5p6Tm.js">
+    <link rel="modulepreload" crossorigin href="./assets/box-BpBufJGG.js">
+    <link rel="modulepreload" crossorigin href="./assets/grid-CDohf5zx.js">
+    <link rel="modulepreload" crossorigin href="./assets/inline-UPX7_mYy.js">
+    <link rel="modulepreload" crossorigin href="./assets/text-B3g9-2cH.js">
+    <link rel="modulepreload" crossorigin href="./assets/lazy-component-B6EO-LGC.js">
+    <link rel="modulepreload" crossorigin href="./assets/use-feature-flag-B3CDjR-s.js">
+    <link rel="modulepreload" crossorigin href="./assets/dist-BIilvuDD.js">
+    <link rel="modulepreload" crossorigin href="./assets/dist-DTXXRUTj.js">
+    <link rel="modulepreload" crossorigin href="./assets/es2015-CBa-h-WH.js">
+    <link rel="modulepreload" crossorigin href="./assets/dist-BhcRODuZ.js">
+    <link rel="modulepreload" crossorigin href="./assets/dist-B2uSfnkg.js">
+    <link rel="modulepreload" crossorigin href="./assets/dist-lnlDlcZC.js">
+    <link rel="modulepreload" crossorigin href="./assets/tooltip-LYACXves.js">
+    <link rel="modulepreload" crossorigin href="./assets/dist-D_XrdAQ1.js">
+    <link rel="modulepreload" crossorigin href="./assets/button-B4d9nAPn.js">
+    <link rel="modulepreload" crossorigin href="./assets/accordion-fn0C4ZBq.js">
+    <link rel="modulepreload" crossorigin href="./assets/a-large-small-Ipc6bXDp.js">
+    <link rel="modulepreload" crossorigin href="./assets/activity-DPOKRoUf.js">
+    <link rel="modulepreload" crossorigin href="./assets/power-4ni0YHTT.js">
+    <link rel="modulepreload" crossorigin href="./assets/archive-D-DdoEqY.js">
+    <link rel="modulepreload" crossorigin href="./assets/arrow-down-M9rwE88u.js">
+    <link rel="modulepreload" crossorigin href="./assets/arrow-left-D_BIv1b-.js">
+    <link rel="modulepreload" crossorigin href="./assets/ticket-Cgd26oR2.js">
+    <link rel="modulepreload" crossorigin href="./assets/arrow-right-DZPzTX6s.js">
+    <link rel="modulepreload" crossorigin href="./assets/star-off-D2tMc6iY.js">
+    <link rel="modulepreload" crossorigin href="./assets/arrow-up-right-yzuPCjHj.js">
+    <link rel="modulepreload" crossorigin href="./assets/arrow-up-mSFG83_Q.js">
+    <link rel="modulepreload" crossorigin href="./assets/at-sign-D6QgF4qW.js">
+    <link rel="modulepreload" crossorigin href="./assets/badge-check-HvQh9tA3.js">
+    <link rel="modulepreload" crossorigin href="./assets/ban-CXr_4qxv.js">
+    <link rel="modulepreload" crossorigin href="./assets/waypoints-_4JQbWZV.js">
+    <link rel="modulepreload" crossorigin href="./assets/file-pen-VfXc5xj8.js">
+    <link rel="modulepreload" crossorigin href="./assets/underline-C2BZ7msX.js">
+    <link rel="modulepreload" crossorigin href="./assets/book-open-D47csLNZ.js">
+    <link rel="modulepreload" crossorigin href="./assets/rocket-Cf4g08Vr.js">
+    <link rel="modulepreload" crossorigin href="./assets/panel-right-DR9hZeSX.js">
+    <link rel="modulepreload" crossorigin href="./assets/chart-no-axes-column-DSY0--dg.js">
+    <link rel="modulepreload" crossorigin href="./assets/chart-pie-CfAKHu-b.js">
+    <link rel="modulepreload" crossorigin href="./assets/check-19bBWrH2.js">
+    <link rel="modulepreload" crossorigin href="./assets/chevron-left-CD1KvX8G.js">
+    <link rel="modulepreload" crossorigin href="./assets/chevron-right-DJgHmL8A.js">
+    <link rel="modulepreload" crossorigin href="./assets/chevron-up-kPrUElcv.js">
+    <link rel="modulepreload" crossorigin href="./assets/info-C1AdM5VH.js">
+    <link rel="modulepreload" crossorigin href="./assets/circle-minus-DsaifwEM.js">
+    <link rel="modulepreload" crossorigin href="./assets/circle-question-mark-D2Zjsu31.js">
+    <link rel="modulepreload" crossorigin href="./assets/mail-minus-Dfpf_-mR.js">
+    <link rel="modulepreload" crossorigin href="./assets/circle-x-Ba93i-Hp.js">
+    <link rel="modulepreload" crossorigin href="./assets/circle-mpPDIiZQ.js">
+    <link rel="modulepreload" crossorigin href="./assets/clock-DgCzQDNK.js">
+    <link rel="modulepreload" crossorigin href="./assets/settings-D_OwtblL.js">
+    <link rel="modulepreload" crossorigin href="./assets/cloud-off-Crgc2iVV.js">
+    <link rel="modulepreload" crossorigin href="./assets/code-6EfoxAvF.js">
+    <link rel="modulepreload" crossorigin href="./assets/coins-CfVLFbx5.js">
+    <link rel="modulepreload" crossorigin href="./assets/copy-B5wOprDc.js">
+    <link rel="modulepreload" crossorigin href="./assets/credit-card-DRYIGsq5.js">
+    <link rel="modulepreload" crossorigin href="./assets/download-BWfKrWti.js">
+    <link rel="modulepreload" crossorigin href="./assets/ellipsis-uakLUm9L.js">
+    <link rel="modulepreload" crossorigin href="./assets/external-link-BE5smBDx.js">
+    <link rel="modulepreload" crossorigin href="./assets/eye-off-fcnsv5Gp.js">
+    <link rel="modulepreload" crossorigin href="./assets/text-wrap-CrNF50DL.js">
+    <link rel="modulepreload" crossorigin href="./assets/mouse-pointer-2-off-CeE50nAb.js">
+    <link rel="modulepreload" crossorigin href="./assets/gift-De135PlK.js">
+    <link rel="modulepreload" crossorigin href="./assets/globe-tGPsXcGL.js">
+    <link rel="modulepreload" crossorigin href="./assets/hash-BCeAq4Se.js">
+    <link rel="modulepreload" crossorigin href="./assets/heart-VGSdDNOw.js">
+    <link rel="modulepreload" crossorigin href="./assets/history-dNVFx6zV.js">
+    <link rel="modulepreload" crossorigin href="./assets/user-round-plus-CMxI4VQh.js">
+    <link rel="modulepreload" crossorigin href="./assets/image-BaAld9yI.js">
+    <link rel="modulepreload" crossorigin href="./assets/plug-pG7a6laW.js">
+    <link rel="modulepreload" crossorigin href="./assets/inbox-vwYiEnLa.js">
+    <link rel="modulepreload" crossorigin href="./assets/smartphone-TIiYHb6W.js">
+    <link rel="modulepreload" crossorigin href="./assets/tag-CzDaFHJC.js">
+    <link rel="modulepreload" crossorigin href="./assets/link-CR46j4ki.js">
+    <link rel="modulepreload" crossorigin href="./assets/list-filter-BPbtamou.js">
+    <link rel="modulepreload" crossorigin href="./assets/phone-B6oQMtmP.js">
+    <link rel="modulepreload" crossorigin href="./assets/loader-circle-BOQtZTHX.js">
+    <link rel="modulepreload" crossorigin href="./assets/lock-Djq42MLz.js">
+    <link rel="modulepreload" crossorigin href="./assets/log-out-C067v2Qr.js">
+    <link rel="modulepreload" crossorigin href="./assets/send--UTdDk3D.js">
+    <link rel="modulepreload" crossorigin href="./assets/user-pen-B1Fa0Ggs.js">
+    <link rel="modulepreload" crossorigin href="./assets/mail-warning-LZUTOxtw.js">
+    <link rel="modulepreload" crossorigin href="./assets/mail-x-BTb3WCA0.js">
+    <link rel="modulepreload" crossorigin href="./assets/mail-efde4tbE.js">
+    <link rel="modulepreload" crossorigin href="./assets/megaphone-B1eFbFBZ.js">
+    <link rel="modulepreload" crossorigin href="./assets/menu-BieRH4nX.js">
+    <link rel="modulepreload" crossorigin href="./assets/message-square-off-bDEmNk4r.js">
+    <link rel="modulepreload" crossorigin href="./assets/message-circle-BqW-kEOn.js">
+    <link rel="modulepreload" crossorigin href="./assets/message-square-CJVSshUc.js">
+    <link rel="modulepreload" crossorigin href="./assets/minus-BzuAE7F_.js">
+    <link rel="modulepreload" crossorigin href="./assets/panel-left-CtwtQLYj.js">
+    <link rel="modulepreload" crossorigin href="./assets/pen-line-CoUO4-Y3.js">
+    <link rel="modulepreload" crossorigin href="./assets/pen-Cz0LAtcL.js">
+    <link rel="modulepreload" crossorigin href="./assets/pencil--W37wH7q.js">
+    <link rel="modulepreload" crossorigin href="./assets/pipette-OzEYpuQg.js">
+    <link rel="modulepreload" crossorigin href="./assets/plus-DhFM2Prm.js">
+    <link rel="modulepreload" crossorigin href="./assets/rectangle-vertical-BQgA5cn9.js">
+    <link rel="modulepreload" crossorigin href="./assets/refresh-cw-Ch2HH9kZ.js">
+    <link rel="modulepreload" crossorigin href="./assets/repeat-2-Dabs_zw4.js">
+    <link rel="modulepreload" crossorigin href="./assets/repeat-CEyds7hg.js">
+    <link rel="modulepreload" crossorigin href="./assets/reply-BO-ARHIW.js">
+    <link rel="modulepreload" crossorigin href="./assets/search-BhD3f5qD.js">
+    <link rel="modulepreload" crossorigin href="./assets/search-x-UvISbs4l.js">
+    <link rel="modulepreload" crossorigin href="./assets/settings-2-B8zJWZTH.js">
+    <link rel="modulepreload" crossorigin href="./assets/text-align-center-w1ib3aEX.js">
+    <link rel="modulepreload" crossorigin href="./assets/share-B_7kocs_.js">
+    <link rel="modulepreload" crossorigin href="./assets/sprout-D-SfSEHE.js">
+    <link rel="modulepreload" crossorigin href="./assets/square-BmdZufLS.js">
+    <link rel="modulepreload" crossorigin href="./assets/squircle-CIwuKEYG.js">
+    <link rel="modulepreload" crossorigin href="./assets/star-E1zV-G9b.js">
+    <link rel="modulepreload" crossorigin href="./assets/sticky-note-Cqi3Oo5T.js">
+    <link rel="modulepreload" crossorigin href="./assets/store-B1pc9kFb.js">
+    <link rel="modulepreload" crossorigin href="./assets/table-of-contents-BEgzytgm.js">
+    <link rel="modulepreload" crossorigin href="./assets/tags-BaLdvfSl.js">
+    <link rel="modulepreload" crossorigin href="./assets/text-align-start-CUNNPuL5.js">
+    <link rel="modulepreload" crossorigin href="./assets/thumbs-down-CNmyHMqo.js">
+    <link rel="modulepreload" crossorigin href="./assets/thumbs-up-CzqVF3VK.js">
+    <link rel="modulepreload" crossorigin href="./assets/trash-2-BD6bUEAi.js">
+    <link rel="modulepreload" crossorigin href="./assets/trash-Au7DJITV.js">
+    <link rel="modulepreload" crossorigin href="./assets/trending-down-Ds-jFkYZ.js">
+    <link rel="modulepreload" crossorigin href="./assets/trending-up-B8mEtVKY.js">
+    <link rel="modulepreload" crossorigin href="./assets/triangle-alert-Dx1Tp0RG.js">
+    <link rel="modulepreload" crossorigin href="./assets/type-BOoHHWpT.js">
+    <link rel="modulepreload" crossorigin href="./assets/undo-2-6l9imkdy.js">
+    <link rel="modulepreload" crossorigin href="./assets/unlink-DCkX9Z_A.js">
+    <link rel="modulepreload" crossorigin href="./assets/upload-CgS62mAp.js">
+    <link rel="modulepreload" crossorigin href="./assets/user-plus-DOGzihig.js">
+    <link rel="modulepreload" crossorigin href="./assets/user-round-check-DuPLKTER.js">
+    <link rel="modulepreload" crossorigin href="./assets/user-round-x-CBqcrDX5.js">
+    <link rel="modulepreload" crossorigin href="./assets/user-round-C1fuKuWC.js">
+    <link rel="modulepreload" crossorigin href="./assets/user-BG5J-kEs.js">
+    <link rel="modulepreload" crossorigin href="./assets/users-DiGrWm4e.js">
+    <link rel="modulepreload" crossorigin href="./assets/wallet-cards-Cs_0R53B.js">
+    <link rel="modulepreload" crossorigin href="./assets/webhook-Bs_Roewv.js">
+    <link rel="modulepreload" crossorigin href="./assets/x-DzuwkQ5I.js">
+    <link rel="modulepreload" crossorigin href="./assets/zap-BfKHd32g.js">
+    <link rel="modulepreload" crossorigin href="./assets/icons-DcQHIza1.js">
+    <link rel="modulepreload" crossorigin href="./assets/dist-Ws4kbmSH.js">
+    <link rel="modulepreload" crossorigin href="./assets/alert-dialog-9VaI9u6E.js">
+    <link rel="modulepreload" crossorigin href="./assets/avatar-C2J5jK8j.js">
+    <link rel="modulepreload" crossorigin href="./assets/badge-CnTzClyC.js">
+    <link rel="modulepreload" crossorigin href="./assets/banner-Bv1-HZwS.js">
+    <link rel="modulepreload" crossorigin href="./assets/overlay-escape-Zs8Fgpfg.js">
+    <link rel="modulepreload" crossorigin href="./assets/dist-w0IzBe28.js">
+    <link rel="modulepreload" crossorigin href="./assets/dropdown-menu-CUMSQf4O.js">
+    <link rel="modulepreload" crossorigin href="./assets/toast-press-CS7t78I2.js">
+    <link rel="modulepreload" crossorigin href="./assets/dialog-u7Ka5aLk.js">
+    <link rel="modulepreload" crossorigin href="./assets/empty-indicator-BJarc3sx.js">
+    <link rel="modulepreload" crossorigin href="./assets/separator-D0jrx-gs.js">
+    <link rel="modulepreload" crossorigin href="./assets/input-surface-BlajJhzl.js">
+    <link rel="modulepreload" crossorigin href="./assets/input-CT0YPEC4.js">
+    <link rel="modulepreload" crossorigin href="./assets/input-group-Da1BQcR3.js">
+    <link rel="modulepreload" crossorigin href="./assets/kbd-C7b8s0lh.js">
+    <link rel="modulepreload" crossorigin href="./assets/sheet-8CVOzRs0.js">
+    <link rel="modulepreload" crossorigin href="./assets/use-mobile-BD7lg4t-.js">
+    <link rel="modulepreload" crossorigin href="./assets/sortable.esm-BgYjPURr.js">
+    <link rel="modulepreload" crossorigin href="./assets/sticky-footer-Bb5VHegp.js">
+    <link rel="modulepreload" crossorigin href="./assets/tags-x1os7f9B.js">
+    <link rel="modulepreload" crossorigin href="./assets/posts-Dp8eyfU_.js">
+    <link rel="modulepreload" crossorigin href="./assets/iso-uWrX_ToY.js">
+    <link rel="modulepreload" crossorigin href="./assets/automations-DSpf_E8I.js">
+    <link rel="modulepreload" crossorigin href="./assets/command-BKXFKtGd.js">
+    <link rel="modulepreload" crossorigin href="./assets/popover-a3SL9z_a.js">
+    <link rel="modulepreload" crossorigin href="./assets/multi-select-combobox-y4LIdWUy.js">
+    <link rel="modulepreload" crossorigin href="./assets/heading-DMtnjNi_.js">
+    <link rel="modulepreload" crossorigin href="./assets/dist-pGPVtPrB.js">
+    <link rel="modulepreload" crossorigin href="./assets/select-vrA2Tbov.js">
+    <link rel="modulepreload" crossorigin href="./assets/page-header-BPktIHx-.js">
+    <link rel="modulepreload" crossorigin href="./assets/switch-D7ATeD3R.js">
+    <link rel="modulepreload" crossorigin href="./assets/use-mobile-filters-FvlAFaH1.js">
+    <link rel="modulepreload" crossorigin href="./assets/filters-CZzr6WP6.js">
+    <link rel="modulepreload" crossorigin href="./assets/luxon-D0MQDYL8.js">
+    <link rel="modulepreload" crossorigin href="./assets/__vite-browser-external-QvLZ7d7o.js">
+    <link rel="modulepreload" crossorigin href="./assets/nql-lang-BfjsObwP.js">
+    <link rel="modulepreload" crossorigin href="./assets/api-CLiA8gc2.js">
+    <link rel="modulepreload" crossorigin href="./assets/index.module-CWl-CJ3j.js">
+    <link rel="modulepreload" crossorigin href="./assets/pages-CgJqHwSQ.js">
+    <link rel="modulepreload" crossorigin href="./assets/tiers-BnId3ukx.js">
+    <link rel="modulepreload" crossorigin href="./assets/label-picker-CawokJ5I.js">
+    <link rel="modulepreload" crossorigin href="./assets/large-page-title-Ji9icfTU.js">
+    <link rel="modulepreload" crossorigin href="./assets/custom-theme-settings-BpzSlDbW.js">
+    <link rel="modulepreload" crossorigin href="./assets/themes-DLEwelpM.js">
+    <link rel="modulepreload" crossorigin href="./assets/settings-loading-CRsGhSfy.js">
+    <link rel="modulepreload" crossorigin href="./assets/settings-navigation-B8swTfDx.js">
+    <link rel="modulepreload" crossorigin href="./assets/user-preferences-CJMdK7xZ.js">
+    <link rel="modulepreload" crossorigin href="./assets/site-dY8_S8_f.js">
+    <link rel="modulepreload" crossorigin href="./assets/reload-CXGm366j.js">
+    <link rel="modulepreload" crossorigin href="./assets/admin-link-BKuI9G4P.js">
+    <link rel="modulepreload" crossorigin href="./assets/use-member-views-T9VsNswn.js">
+    <link rel="modulepreload" crossorigin href="./assets/api-C9ygsJgg.js">
+    <link rel="modulepreload" crossorigin href="./assets/publish-phase-icon-rfUPebgU.js">
+    <link rel="modulepreload" crossorigin href="./assets/screen-transition-9AhCWfRv.js">
+    <link rel="modulepreload" crossorigin href="./assets/posts-sticky-filters-B2dBDnfV.js">
+    <link rel="modulepreload" crossorigin href="./assets/segment-path-DASk5WVv.js">
+    <link rel="modulepreload" crossorigin href="./assets/koenig-loader-Bj1nhzvl.js">
+    <link rel="modulepreload" crossorigin href="./assets/editor-loading-L7UIb777.js">
+    <link rel="modulepreload" crossorigin href="./assets/use-idle-preload-BxlsSQrV.js">
+    <link rel="modulepreload" crossorigin href="./assets/constants-BYWpNuAy.js">
+    <link rel="modulepreload" crossorigin href="./assets/active-unsaved-changes-guards-CRnFy15l.js">
+    <link rel="modulepreload" crossorigin href="./assets/get-site-timezone-_15s-z7W.js">
+    <link rel="modulepreload" crossorigin href="./assets/moment-timezone-D5Us53JJ.js">
+    <link rel="stylesheet" crossorigin href="./assets/index-BkSNMCXY.css">
   </head>
   <body class="react-admin">
-    <div id="ember-alerts-wormhole"></div>
+    <div id="admin-alerts"></div>
     <div id="root"></div>
-    <div id="ember-app">
-      <div class="ember-load-indicator">
-        <div class="gh-loading-content">
-          <video width="100" height="100" loop autoplay muted playsinline preload="metadata" style="width: 100px; height: 100px;">
-            <source src="./assets/logo-loader-88VPEpXE.mp4" type="video/mp4" />
-            <div class="gh-loading-spinner"></div>
-          </video>
-        </div>
-      </div>
+    <div id="boot-splash">
+      <video width="100" height="100" loop autoplay muted playsinline preload="metadata" style="width: 100px; height: 100px;">
+        <source src="./assets/logo-loader-88VPEpXE.mp4" type="video/mp4" />
+      </video>
     </div>
-    <div id="ember-basic-dropdown-wormhole"></div>
-    <div id="ember-modal-wormhole"></div>
-    <div id="ember-liquid-wormhole"></div>
-    <div id="ember-notifications-wormhole"></div>
-    <script src="./assets/vendor-25f0bb2b2de85265afdf33da79f14a44.js"></script>
-    <script src="./assets/chunk.962.b73442b07be930bb5d85.js"></script>
-    <script src="./assets/chunk.589.096f4d0bb775e5229aa9.js"></script>
-    <script src="./assets/chunk.524.45e0875f41b71e46e849.js"></script>
-    <script src="./assets/ghost-b1dce91ad3232cc259ee5fbbf9526243.js"></script>
   </body>
 </html>

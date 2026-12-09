@@ -10,6 +10,7 @@ class LinkRedirect {
     from;
     to;
     edited;
+    automationActionRevisionId;
     constructor(data) {
         if (!data.id) {
             this.link_id = new bson_objectid_1.default();
@@ -20,6 +21,7 @@ class LinkRedirect {
         this.from = data.from;
         this.to = data.to;
         this.edited = !!data.edited;
+        this.automationActionRevisionId = data.automationActionRevisionId ?? undefined;
     }
 }
 exports.LinkRedirect = LinkRedirect;

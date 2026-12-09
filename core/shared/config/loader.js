@@ -39,9 +39,9 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.loadNconf = loadNconf;
 const nconf_1 = __importDefault(require("nconf"));
 const node_path_1 = __importDefault(require("node:path"));
-const config_url_helpers_1 = require("@tryghost/config-url-helpers");
 const localUtils = __importStar(require("./utils"));
-const helpers_1 = require("./helpers");
+const secrets_1 = require("./secrets");
+const validated_1 = require("./validated");
 const _debug = require('@tryghost/debug')._base;
 const debug = _debug('ghost:config');
 function loadNconf(options) {
@@ -54,9 +54,17 @@ function loadNconf(options) {
     // ## Load Config
     // no channel can override the overrides
     nconf.file('overrides', node_path_1.default.join(baseConfigPath, 'overrides.json'));
-    // command line arguments take precedence, then environment variables
+    // command line arguments take precedence, then secret files, then environment variables
     nconf.argv();
-    nconf.env({ separator: '__', parseValues: true });
+    // secrets are not parsed - a password like `01234` must stay a string
+    nconf.add('secrets', { type: 'literal', store: (0, secrets_1.loadSecretsFromEnv)() });
+    nconf.env({
+        separator: '__',
+        parseValues: true,
+        // the secrets store has already resolved these, so keep the file paths themselves
+        // out of config - otherwise e.g. `database:connection` gains a bogus `password_FILE` key
+        transform: ({ key, value }) => (0, secrets_1.isSecretFileRef)(key) ? false : { key, value },
+    });
     // Now load various config json files
     nconf.file('custom-env', node_path_1.default.join(customConfigPath, 'config.' + env + '.json'));
     if (!env.startsWith('testing')) {
@@ -66,33 +74,31 @@ function loadNconf(options) {
         nconf.file('local-env', node_path_1.default.join(customConfigPath, 'config.local.json'));
         nconf.file('local-env-jsonc', {
             file: node_path_1.default.join(customConfigPath, 'config.local.jsonc'),
-            format: localUtils.jsoncFormat
+            format: localUtils.jsoncFormat,
         });
     }
     nconf.file('default-env', node_path_1.default.join(baseConfigPath, 'env', 'config.' + env + '.json'));
     // Finally, we load defaults, if nothing else has a value this will
     nconf.file('defaults', node_path_1.default.join(baseConfigPath, 'defaults.json'));
-    // ## Config Methods
-    // Expose dynamic utility methods
-    (0, config_url_helpers_1.bindAll)(nconf);
-    (0, helpers_1.bindAll)(nconf);
-    // ## Sanitization
-    // transform all relative paths to absolute paths
-    localUtils.makePathsAbsolute(nconf, nconf.get('paths'), 'paths');
-    // transform sqlite filename path for Ghost-CLI
-    localUtils.sanitizeDatabaseProperties(nconf);
-    // Check if the URL in config has a protocol
-    localUtils.checkUrlProtocol(nconf.get('url'));
-    // Ensure that the content path exists
-    localUtils.doesContentPathExist(nconf.get('paths:contentPath'));
+    for (const name of ['overrides', 'docker-env', 'default-env', 'defaults']) {
+        localUtils.makeBundledDatabasePathsAbsolute(nconf.stores[name]?.store);
+    }
+    // ## Hand over
+    // nconf's job ends here: it layered the sources. Everything below works on
+    // the merged plain tree, and the validated, frozen tree createConfig returns
+    // is the only representation anything reads from now on. See ./schema.ts.
+    const tree = localUtils.mergeStores(nconf);
+    // `paths` and `database` are normalised by the schema, in createConfig.
     // ## Other Stuff!
     // Manually set values
-    nconf.set('env', env);
-    // Wrap this in a check, because else nconf.get() is executed unnecessarily
+    tree.env = env;
     // To output this, use DEBUG=ghost:*,ghost-config
     if (_debug.enabled('ghost-config')) {
-        debug(nconf.get());
+        debug(tree);
     }
     debug('config end');
-    return nconf;
+    const config = (0, validated_1.createConfig)(tree);
+    // the schema makes contentPath absolute, so it's checked once that's happened
+    localUtils.assertContentPathExists(config.get('paths:contentPath'));
+    return config;
 }

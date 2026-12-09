@@ -5,40 +5,39 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.GiftBookshelfRepository = void 0;
 const errors_1 = __importDefault(require("@tryghost/errors"));
-const gift_1 = require("./gift");
+const gift_codec_1 = require("./gift-codec");
+const date_1 = require("../../lib/db-types/date");
+const filters_1 = require("../../lib/filters");
+const gifts = filters_1.builder.on('gifts');
 class GiftBookshelfRepository {
     model;
-    constructor({ GiftModel }) {
+    knex;
+    constructor({ GiftModel, knex }) {
         this.model = GiftModel;
-    }
-    async existsByCheckoutSessionId(checkoutSessionId) {
-        const existing = await this.model.findOne({
-            stripe_checkout_session_id: checkoutSessionId
-        }, { require: false });
-        return !!existing;
+        this.knex = knex;
     }
     async getById(id, options = {}) {
         const model = await this.model.findOne({
-            id
+            id,
         }, { require: false, ...options });
         return model ? this.toGift(model) : null;
     }
     async getByToken(token, options = {}) {
         const model = await this.model.findOne({
-            token
+            token,
         }, { require: false, ...options });
         return model ? this.toGift(model) : null;
     }
     async getByPaymentIntentId(paymentIntentId) {
         const model = await this.model.findOne({
-            stripe_payment_intent_id: paymentIntentId
+            stripe_payment_intent_id: paymentIntentId,
         }, { require: false });
         return model ? this.toGift(model) : null;
     }
     async getActiveByMember(memberId, options = {}) {
         const model = await this.model.findOne({
             redeemer_member_id: memberId,
-            status: 'redeemed'
+            status: 'redeemed',
         }, { require: false, ...options });
         return model ? this.toGift(model) : null;
     }
@@ -47,10 +46,9 @@ class GiftBookshelfRepository {
         if (memberIds.length === 0) {
             return map;
         }
-        const idList = memberIds.map(id => `'${id}'`).join(',');
         const collection = await this.model.findAll({
-            filter: `redeemer_member_id:[${idList}]+status:redeemed`,
-            ...options
+            filter: gifts.and(gifts.in('redeemer_member_id', memberIds), gifts.eq('status', 'redeemed')),
+            ...options,
         });
         for (const model of collection.models) {
             const gift = this.toGift(model);
@@ -60,42 +58,73 @@ class GiftBookshelfRepository {
         }
         return map;
     }
+    browsePurchaseEvents(options = {}, filter) {
+        return this.browseEvents({
+            options,
+            filter,
+            type: 'gift_purchase_event',
+            relation: 'buyer',
+            memberIdColumn: 'buyer_member_id',
+            dateColumn: 'purchased_at',
+        });
+    }
+    browseRedemptionEvents(options = {}, filter) {
+        return this.browseEvents({
+            options,
+            filter,
+            type: 'gift_redemption_event',
+            relation: 'redeemer',
+            memberIdColumn: 'redeemer_member_id',
+            dateColumn: 'redeemed_at',
+        });
+    }
     async findPendingConsumption() {
         const now = new Date();
         const collection = await this.model.findAll({
-            filter: `status:redeemed+consumes_at:<'${now.toISOString()}'`
+            filter: gifts.and(gifts.eq('status', 'redeemed'), gifts.lt('consumes_at', now)),
         });
-        return collection.models.map(model => this.toGift(model));
+        return collection.models.map((model) => this.toGift(model));
     }
     async findPendingExpiration() {
         const now = new Date();
         const collection = await this.model.findAll({
-            filter: `status:purchased+expires_at:<'${now.toISOString()}'`
+            filter: gifts.and(gifts.eq('status', 'purchased'), gifts.lt('expires_at', now)),
         });
-        return collection.models.map(model => this.toGift(model));
+        return collection.models.map((model) => this.toGift(model));
     }
-    async findPendingReminder({ now, reminderLeadMs, reminderFloorMs, transacting }) {
-        const upper = new Date(now.getTime() + reminderLeadMs).toISOString();
-        const lower = new Date(now.getTime() + reminderFloorMs).toISOString();
+    async findPendingReminder({ now, reminderLeadMs, reminderFloorMs, transacting, }) {
+        const upper = new Date(now.getTime() + reminderLeadMs);
+        const lower = new Date(now.getTime() + reminderFloorMs);
         const collection = await this.model.findAll({
-            filter: `status:redeemed+consumes_at:<='${upper}'+consumes_at:>'${lower}'+consumes_soon_reminder_sent_at:null`,
-            transacting
+            filter: gifts.and(gifts.eq('status', 'redeemed'), gifts.lte('consumes_at', upper), gifts.gt('consumes_at', lower), gifts.isNull('consumes_soon_reminder_sent_at')),
+            transacting,
         });
-        return collection.models.map(model => this.toGift(model));
+        return collection.models.map((model) => this.toGift(model));
     }
     async findUnsentReminders() {
-        const now = new Date().toISOString();
+        const now = new Date();
         const collection = await this.model.findAll({
-            filter: `status:redeemed+consumes_at:>'${now}'+consumes_soon_reminder_sent_at:null`
+            filter: gifts.and(gifts.eq('status', 'redeemed'), gifts.gt('consumes_at', now), gifts.isNull('consumes_soon_reminder_sent_at')),
         });
-        return collection.models.map(model => this.toGift(model));
+        return collection.models.map((model) => this.toGift(model));
+    }
+    async deleteAbandonedCheckouts(cutoff) {
+        return this.knex('gifts')
+            .where({ status: 'payment_pending' })
+            .where('checkout_started_at', '<=', (0, date_1.toDatabaseDate)(cutoff))
+            .del();
     }
     async create(gift, options = {}) {
-        await this.model.add(this.toRow(gift), options);
+        const created = await this.model.add(this.toRow(gift), options);
+        const id = created.toJSON().id;
+        if (!id) {
+            throw new errors_1.default.InternalServerError({ message: 'Created gift is missing an id' });
+        }
+        return id;
     }
     async update(gift, options = {}) {
         const existing = await this.model.findOne({
-            token: gift.token
+            token: gift.token,
         }, { require: false, ...options });
         if (!existing) {
             throw new errors_1.default.InternalServerError({ message: `Gift not found: ${gift.token}` });
@@ -104,60 +133,61 @@ class GiftBookshelfRepository {
             autoRefresh: false,
             method: 'update',
             patch: true,
-            ...options
+            ...options,
         });
+    }
+    async deletePendingCheckout(id) {
+        const deleted = await this.knex('gifts').where({ id, status: 'payment_pending' }).del();
+        return deleted === 1;
     }
     async transaction(callback) {
         return await this.model.transaction(callback);
     }
     toRow(gift) {
-        return {
-            token: gift.token,
-            buyer_email: gift.buyerEmail,
-            buyer_member_id: gift.buyerMemberId,
-            redeemer_member_id: gift.redeemerMemberId,
-            tier_id: gift.tierId,
-            cadence: gift.cadence,
-            duration: gift.duration,
-            currency: gift.currency,
-            amount: gift.amount,
-            stripe_checkout_session_id: gift.stripeCheckoutSessionId,
-            stripe_payment_intent_id: gift.stripePaymentIntentId,
-            consumes_at: gift.consumesAt,
-            expires_at: gift.expiresAt,
-            status: gift.status,
-            purchased_at: gift.purchasedAt,
-            redeemed_at: gift.redeemedAt,
-            consumed_at: gift.consumedAt,
-            expired_at: gift.expiredAt,
-            refunded_at: gift.refundedAt,
-            consumes_soon_reminder_sent_at: gift.consumesSoonReminderSentAt
-        };
+        return (0, gift_codec_1.encodeGift)(gift);
     }
     toGift(model) {
-        const json = model.toJSON();
-        return new gift_1.Gift({
-            token: json.token,
-            buyerEmail: json.buyer_email,
-            buyerMemberId: json.buyer_member_id,
-            redeemerMemberId: json.redeemer_member_id,
-            tierId: json.tier_id,
-            cadence: json.cadence,
-            duration: json.duration,
-            currency: json.currency,
-            amount: json.amount,
-            stripeCheckoutSessionId: json.stripe_checkout_session_id,
-            stripePaymentIntentId: json.stripe_payment_intent_id,
-            consumesAt: json.consumes_at,
-            expiresAt: json.expires_at,
-            status: json.status,
-            purchasedAt: json.purchased_at,
-            redeemedAt: json.redeemed_at,
-            consumedAt: json.consumed_at,
-            expiredAt: json.expired_at,
-            refundedAt: json.refunded_at,
-            consumesSoonReminderSentAt: json.consumes_soon_reminder_sent_at ?? null
-        });
+        return (0, gift_codec_1.decodeGiftRow)(model.toJSON());
+    }
+    async browseEvents({ options, filter, type, relation, memberIdColumn, dateColumn, }) {
+        const queryOptions = {
+            ...options,
+            withRelated: [relation, 'tier'],
+            filter: (0, filters_1.refine)(filter, [
+                (0, filters_1.alias)({ 'data.created_at': dateColumn, 'data.member_id': memberIdColumn }),
+                (0, filters_1.narrow)(gifts.and(gifts.ne(memberIdColumn, null), gifts.ne(dateColumn, null))),
+            ]),
+            useBasicCount: true,
+        };
+        if (typeof queryOptions.order === 'string') {
+            queryOptions.order = queryOptions.order.replace(/created_at/g, dateColumn);
+        }
+        if (!this.model.findPage) {
+            throw new errors_1.default.InternalServerError({
+                message: 'Gift model does not support paginated event queries.',
+            });
+        }
+        const { data: models, meta } = await this.model.findPage(queryOptions);
+        return {
+            data: models.map((model) => {
+                const json = model.toJSON(queryOptions);
+                return {
+                    type,
+                    data: {
+                        id: json.id,
+                        member: json[relation] || null,
+                        member_id: json[memberIdColumn],
+                        tier_name: json.tier?.name,
+                        cadence: json.cadence,
+                        duration: json.duration,
+                        amount: json.amount,
+                        currency: json.currency,
+                        created_at: json[dateColumn],
+                    },
+                };
+            }),
+            meta,
+        };
     }
 }
 exports.GiftBookshelfRepository = GiftBookshelfRepository;

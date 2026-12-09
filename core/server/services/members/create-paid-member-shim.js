@@ -26,7 +26,9 @@ async function createPaidMemberShim(tierSlug) {
         }
         else {
             const paidProducts = await models.Product.findAll({ status: 'active', type: 'paid' });
-            products = paidProducts.map((product) => ({ slug: product.get('slug') }));
+            products = paidProducts.map((product) => ({
+                slug: product.get('slug'),
+            }));
         }
     }
     catch (error) {
@@ -36,6 +38,6 @@ async function createPaidMemberShim(tierSlug) {
     }
     return {
         status: 'paid',
-        products
+        products,
     };
 }

@@ -1,6 +1,6 @@
+"use strict";
 module.exports = (model) => {
     const json = model.toJSON();
-
     return {
         id: json.id,
         source: json.source,
@@ -14,6 +14,6 @@ module.exports = (model) => {
         source_author: json.sourceAuthor,
         source_favicon: json.sourceFavicon,
         source_featured_image: json.sourceFeaturedImage,
-        verified: json.verified
+        verified: json.verified,
     };
 };

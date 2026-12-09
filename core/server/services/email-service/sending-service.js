@@ -1,5 +1,10 @@
 const validator = require('@tryghost/validator');
 const logging = require('@tryghost/logging');
+const {
+  recipientVerificationError,
+  excludedRecipientError,
+  countsDiffer,
+} = require('./recipient-accounting');
 
 /**
  * @typedef {object} EmailData
@@ -7,7 +12,7 @@ const logging = require('@tryghost/logging');
  * @prop {string} plaintext
  * @prop {string} subject
  * @prop {string} from
- * @prop {string} emailId
+ * @prop {string|null} emailId
  * @prop {string} [replyTo]
  * @prop {string} [domainOverride]
  * @prop {Recipient[]} recipients
@@ -28,7 +33,7 @@ const logging = require('@tryghost/logging');
  */
 
 /**
- * @typedef {import("../email-address/email-address-service").EmailAddressService} EmailAddressService
+ * @typedef {import("../../../../shared/mail").SenderPolicy} SenderPolicy
  */
 
 /**
@@ -36,8 +41,10 @@ const logging = require('@tryghost/logging');
  * @prop {boolean} clickTrackingEnabled
  * @prop {boolean} openTrackingEnabled
  * @prop {boolean} useFallbackAddress
- * @prop {Date} deliveryTime
+ * @prop {Date} [deliveryTime]
  * @prop {Map<string, EmailBody>} [emailBodyCache]
+ * @prop {boolean} [recipientAccounting]
+ * @prop {string} [batchId]
  */
 
 /**
@@ -59,127 +66,212 @@ const logging = require('@tryghost/logging');
 
 /**
  * @typedef {object} EmailProviderSuccessResponse
- * @prop {string} id
+ * @prop {string|null} id Null when the batch carries a per-recipient Message-Id
+ * @prop {number} [submittedCount]
+ * @prop {number} [submissionExcludedCount]
+ */
+
+/**
+ * @typedef {object} BatchMessage
+ * @prop {EmailData} data
+ * @prop {EmailSendingOptions & {expectedRecipientCount?: number}} options
+ * @prop {number} [submissionExcludedCount]
  */
 
 class SendingService {
-    #emailProvider;
-    #emailRenderer;
-    #emailAddressService;
+  #emailProvider;
+  #emailRenderer;
+  #senderPolicy;
+  #sentry;
+
+  /**
+   * @param {object} dependencies
+   * @param {IEmailProviderService} dependencies.emailProvider
+   * @param {EmailRenderer} dependencies.emailRenderer
+   * @param {SenderPolicy} dependencies.senderPolicy
+   * @param {object} [dependencies.sentry]
+   */
+  constructor({ emailProvider, emailRenderer, senderPolicy, sentry }) {
+    this.#emailProvider = emailProvider;
+    this.#emailRenderer = emailRenderer;
+    this.#senderPolicy = senderPolicy;
+    this.#sentry = sentry;
+  }
+
+  getMaximumRecipients() {
+    return this.#emailProvider.getMaximumRecipients();
+  }
+
+  /**
+   * Returns the configured target delivery window in milliseconds
+   *
+   * @returns {number}
+   */
+  getTargetDeliveryWindow() {
+    return this.#emailProvider.getTargetDeliveryWindow();
+  }
+
+  /**
+   * Send a given post, rendered for a given newsletter and segment to the members provided in the list
+   * @param {object} data
+   * @param {Post} data.post
+   * @param {Newsletter} data.newsletter
+   * @param {string|null} data.segment
+   * @param {string|null} data.emailId
+   * @param {MemberLike[]} data.members
+   * @param {EmailSendingOptions} options
+   * @returns {Promise<EmailProviderSuccessResponse>}
+   */
+  async send(data, options) {
+    return this.sendMessage(await this.buildMessage(data, options));
+  }
+
+  /**
+   * Construct once before provider retries so the payload and exclusions stay fixed.
+   * @param {{post: Post, newsletter: Newsletter, segment: string|null, members: MemberLike[], emailId: string|null}} data
+   * @param {EmailSendingOptions} options
+   * @returns {Promise<BatchMessage>}
+   */
+  async buildMessage({ post, newsletter, segment, members, emailId }, options) {
+    const cacheId = emailId + '-' + (segment ?? 'null');
+    const isTestEmail = options.isTestEmail ?? false;
 
     /**
-     * @param {object} dependencies
-     * @param {IEmailProviderService} dependencies.emailProvider
-     * @param {EmailRenderer} dependencies.emailRenderer
-     * @param {EmailAddressService} dependencies.emailAddressService
+     * @type {EmailBody | undefined}
      */
-    constructor({
-        emailProvider,
-        emailRenderer,
-        emailAddressService
-    }) {
-        this.#emailProvider = emailProvider;
-        this.#emailRenderer = emailRenderer;
-        this.#emailAddressService = emailAddressService;
+    let emailBody;
+
+    if (options.emailBodyCache) {
+      emailBody = options.emailBodyCache.get(cacheId);
     }
 
-    getMaximumRecipients() {
-        return this.#emailProvider.getMaximumRecipients();
+    if (!emailBody) {
+      emailBody = await this.#emailRenderer.renderBody(post, newsletter, segment, {
+        clickTrackingEnabled: !!options.clickTrackingEnabled,
+      });
+      if (options.emailBodyCache) {
+        options.emailBodyCache.set(cacheId, emailBody);
+      }
     }
 
-    /**
-     * Returns the configured target delivery window in seconds
-     *
-     * @returns {number}
-     */
-    getTargetDeliveryWindow() {
-        return this.#emailProvider.getTargetDeliveryWindow();
+    const { recipients, excludedCount } = this.buildRecipients(
+      members,
+      emailBody.replacements,
+      options.recipientAccounting ? { emailId, batchId: options.batchId } : undefined,
+    );
+    if (options.recipientAccounting && members.length !== recipients.length + excludedCount) {
+      const actual = recipients.length + excludedCount;
+      throw recipientVerificationError(
+        emailId,
+        'message_recipient_counts',
+        {
+          batch_id: options.batchId,
+          expected: members.length,
+          actual,
+          recipient_count: recipients.length,
+          submission_excluded_count: excludedCount,
+        },
+        { countMismatch: countsDiffer(members.length, actual) },
+      );
     }
+    return {
+      data: {
+        subject: this.#emailRenderer.getSubject(post, isTestEmail),
+        from: this.#emailRenderer.getFromAddress(post, newsletter, !!options.useFallbackAddress),
+        replyTo:
+          this.#emailRenderer.getReplyToAddress(post, newsletter, !!options.useFallbackAddress) ??
+          undefined,
+        html: emailBody.html,
+        plaintext: emailBody.plaintext,
+        recipients,
+        emailId,
+        replacementDefinitions: emailBody.replacements,
+        domainOverride: options.useFallbackAddress ? this.#senderPolicy.fallbackDomain : undefined,
+      },
+      options: {
+        clickTrackingEnabled: !!options.clickTrackingEnabled,
+        openTrackingEnabled: !!options.openTrackingEnabled,
+        useFallbackAddress: !!options.useFallbackAddress,
+        ...(options.deliveryTime && { deliveryTime: options.deliveryTime }),
+        ...(options.recipientAccounting
+          ? { expectedRecipientCount: members.length - excludedCount, batchId: options.batchId }
+          : {}),
+      },
+      ...(options.recipientAccounting ? { submissionExcludedCount: excludedCount } : {}),
+    };
+  }
 
-    /**
-     * Send a given post, rendered for a given newsletter and segment to the members provided in the list
-     * @param {object} data
-     * @param {Post} data.post
-     * @param {Newsletter} data.newsletter
-     * @param {string|null} data.segment
-     * @param {string|null} data.emailId
-     * @param {MemberLike[]} data.members
-     * @param {EmailSendingOptions} options
-     * @returns {Promise<EmailProviderSuccessResponse>}
-    */
-    async send({post, newsletter, segment, members, emailId}, options) {
-        const cacheId = emailId + '-' + (segment ?? 'null');
-        const isTestEmail = options.isTestEmail ?? false;
-
-        /**
-         * @type {EmailBody | undefined}
-         */
-        let emailBody;
-
-        if (options.emailBodyCache) {
-            emailBody = options.emailBodyCache.get(cacheId);
-        }
-
-        if (!emailBody) {
-            emailBody = await this.#emailRenderer.renderBody(
-                post,
-                newsletter,
-                segment,
-                {
-                    clickTrackingEnabled: !!options.clickTrackingEnabled
-                }
-            );
-            if (options.emailBodyCache) {
-                options.emailBodyCache.set(cacheId, emailBody);
-            }
-        }
-
-        const recipients = this.buildRecipients(members, emailBody.replacements);
-        return await this.#emailProvider.send({
-            subject: this.#emailRenderer.getSubject(post, isTestEmail),
-            from: this.#emailRenderer.getFromAddress(post, newsletter, !!options.useFallbackAddress),
-            replyTo: this.#emailRenderer.getReplyToAddress(post, newsletter, !!options.useFallbackAddress) ?? undefined,
-            html: emailBody.html,
-            plaintext: emailBody.plaintext,
-            recipients,
-            emailId: emailId,
-            replacementDefinitions: emailBody.replacements,
-            domainOverride: options.useFallbackAddress ? this.#emailAddressService.fallbackDomain : undefined
-        }, {
-            clickTrackingEnabled: !!options.clickTrackingEnabled,
-            openTrackingEnabled: !!options.openTrackingEnabled,
-            useFallbackAddress: !!options.useFallbackAddress,
-            ...(options.deliveryTime && {deliveryTime: options.deliveryTime})
-        });
+  /**
+   * @param {BatchMessage} message
+   * @returns {Promise<EmailProviderSuccessResponse>}
+   */
+  async sendMessage(message) {
+    if (message.submissionExcludedCount !== undefined && message.data.recipients.length === 0) {
+      return {
+        id: null,
+        submittedCount: 0,
+        submissionExcludedCount: message.submissionExcludedCount,
+      };
     }
+    const response = await this.#emailProvider.send(message.data, message.options);
+    if (message.submissionExcludedCount === undefined) {
+      return response;
+    }
+    return {
+      ...response,
+      submittedCount: message.data.recipients.length,
+      submissionExcludedCount: message.submissionExcludedCount,
+    };
+  }
 
-    /**
-     * @private
-     * @param {MemberLike[]} members
-     * @param {import("./email-renderer").ReplacementDefinition[]} replacementDefinitions
-     * @returns {Recipient[]}
-     */
-    buildRecipients(members, replacementDefinitions) {
-        return members.map((member) => {
+  /**
+   * @private
+   * @param {MemberLike[]} members
+   * @param {import("./email-renderer").ReplacementDefinition[]} replacementDefinitions
+   * @param {{emailId: string|null, batchId?: string}} [accounting]
+   * @returns {{recipients: Recipient[], excludedCount: number}}
+   */
+  buildRecipients(members, replacementDefinitions, accounting) {
+    let excludedCount = 0;
+    const recipients = members
+      .map((member) => {
+        return {
+          email: member.email?.trim(),
+          replacements: replacementDefinitions.map((def) => {
             return {
-                email: member.email?.trim(),
-                replacements: replacementDefinitions.map((def) => {
-                    return {
-                        id: def.id,
-                        token: def.token,
-                        value: def.getValue(member) || ''
-                    };
-                })
+              id: def.id,
+              token: def.token,
+              value: def.getValue(member) || '',
             };
-        }).filter((recipient) => {
-            // Remove invalid recipient email addresses
-            const isValidRecipient = validator.isEmail(recipient.email, {legacy: false});
-            if (!isValidRecipient) {
-                logging.warn(`Removed recipient ${recipient.email} from list because it is not a valid email address`);
-            }
-            return isValidRecipient;
-        });
-    }
+          }),
+        };
+      })
+      .filter((recipient, index) => {
+        // Remove invalid recipient email addresses
+        const isValidRecipient = validator.isEmail(recipient.email, { legacy: false });
+        if (!isValidRecipient) {
+          excludedCount += 1;
+          if (accounting) {
+            const error = excludedRecipientError(
+              accounting.emailId,
+              'email.submission.excluded',
+              'invalid_email_address',
+              {
+                batch_id: accounting.batchId,
+                member_id: members[index].id,
+              },
+            );
+            this.#sentry?.captureException(error);
+          } else {
+            logging.warn(
+              `Removed recipient ${recipient.email} from list because it is not a valid email address`,
+            );
+          }
+        }
+        return isValidRecipient;
+      });
+    return { recipients, excludedCount };
+  }
 }
 
 module.exports = SendingService;

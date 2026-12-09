@@ -1,105 +1,115 @@
-const logging = require('@tryghost/logging');
-const metrics = require('@tryghost/metrics');
-const config = require('../../../shared/config');
-const domainEvents = require('@tryghost/domain-events');
-/** @import {PrometheusClient} from '@tryghost/prometheus-metrics' */
-/** @import {BatchEventProcessor} from './batch-event-processor' */
-/** @import {JobNames, CursorSeed} from './email-analytics-service' */
-
+"use strict";
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.EmailAnalyticsServiceWrapper = void 0;
+const logging_1 = __importDefault(require("@tryghost/logging"));
+const email_analytics_service_1 = require("./email-analytics-service");
+const fetch_mailgun_events_1 = require("./fetch-mailgun-events");
 class EmailAnalyticsServiceWrapper {
-    /** @type {string} */ #logName;
+    #logName;
+    #jobType;
+    #completionEvent;
+    #config;
+    #metrics;
+    #service;
     #fetching = false;
     #restoredSchedule = false;
-
+    #fetchOpenedEvents = true;
+    #shutdown = new AbortController();
     get #logPrefix() {
         return `[EmailAnalytics:${this.#logName}]`;
     }
-
-    /**
-     * @param {object} options
-     * @param {string} options.logName
-     */
-    constructor({
-        logName,
-    }) {
+    constructor({ logName, jobType, config, queries, mailgunTags, jobNames, cursorSeed, createEventProcessor, metrics, settingsCache, }) {
         this.#logName = logName;
-    }
-
-    /**
-     * @param {object} options
-     * @param {Parameters<typeof domainEvents.subscribe>[0]} options.event
-     * @param {string[]} options.mailgunTags
-     * @param {JobNames} options.jobNames
-     * @param {CursorSeed} options.cursorSeed
-     * @param {() => BatchEventProcessor} options.createEventProcessor
-     * @param {PrometheusClient} [options.prometheusClient]
-     */
-    init({
-        event,
-        mailgunTags,
-        jobNames,
-        cursorSeed,
-        createEventProcessor,
-        prometheusClient
-    }) {
-        if (this.service) {
-            return;
-        }
-
-        const EmailAnalyticsService = require('./email-analytics-service');
-        const MailgunProvider = require('./email-analytics-provider-mailgun');
-        const settings = require('../../../shared/settings-cache');
-        const queries = require('./lib/queries');
-
-        this.service = new EmailAnalyticsService({
-            provider: new MailgunProvider({config, settings, tags: mailgunTags}),
+        this.#jobType = jobType;
+        this.#completionEvent = `${jobType.replaceAll('-', '_')}.completed`;
+        this.#config = config;
+        this.#metrics = metrics;
+        this.#fetchOpenedEvents = Boolean(cursorSeed.eventColumns.opened);
+        this.#service = new email_analytics_service_1.EmailAnalyticsService({
+            fetchEvents: (options) => (0, fetch_mailgun_events_1.fetchMailgunEvents)({ ...options, config, settings: settingsCache, tags: mailgunTags }),
             queries,
-            prometheusClient,
             jobNames,
             cursorSeed,
-            createEventProcessor
+            createEventProcessor,
         });
-
         // Log the processing mode on initialization
-        const batchProcessingEnabled = config.get('emailAnalytics:batchProcessing');
-        logging.info(`${this.#logPrefix} Initialized with ${batchProcessingEnabled ? 'BATCHED' : 'SEQUENTIAL'} processing mode`);
-
-        // We currently cannot trigger a non-offloaded job from the job manager
-        // So the email analytics jobs simply emits an event.
-        domainEvents.subscribe(event, async () => {
-            await this.startFetch();
-        });
+        const batchProcessingEnabled = this.#config.get('emailAnalytics:batchProcessing');
+        logging_1.default.info(`${this.#logPrefix} Initialized with ${batchProcessingEnabled ? 'BATCHED' : 'SEQUENTIAL'} processing mode`);
     }
-
+    get service() {
+        return this.#service;
+    }
     /**
-     * Log comprehensive job completion with timing metrics
-     * @param {string} jobType - Type of job (e.g., 'latest-opened', 'latest', 'missing', 'scheduled')
-     * @param {object} fetchResult - The fetch result from EmailAnalyticsService
-     * @param {number} totalDurationMs - Total duration in milliseconds
+     * Stops a running fetch at its next batch boundary. Runs before the HTTP
+     * server drain so the jobs drain doesn't wait out the fetch.
      */
-    _logJobCompletion(jobType, fetchResult, totalDurationMs) {
-        const {eventCount, apiPollingTimeMs, processingTimeMs, aggregationTimeMs, emailAggregationTimeMs, memberAggregationTimeMs, result} = fetchResult;
-
+    onPreStop() {
+        this.#shutdown.abort();
+    }
+    /**
+     * Re-arms fetching after a stop. Only an in-process restart (test harness)
+     * reuses this instance on a new server.
+     */
+    onStart() {
+        if (this.#shutdown.signal.aborted) {
+            this.#shutdown = new AbortController();
+        }
+    }
+    #stopping(signal) {
+        if (!signal.aborted) {
+            return false;
+        }
+        logging_1.default.info(`[Background Job] ${this.#jobType} stopped early for shutdown | ${this.#logPrefix}`);
+        return true;
+    }
+    _logJobCompletion(jobType, fetchResult, totalDurationMs, lagSeconds = null) {
+        const config = this.#config;
+        const { eventCount, apiPollingTimeMs, processingTimeMs, aggregationTimeMs, emailAggregationTimeMs, memberAggregationTimeMs, result, } = fetchResult;
         if (eventCount === 0) {
             return;
         }
-
+        // These totals describe this successful run only. Writes committed by a failed
+        // run are not carried forward, and replayed timestamps do not count as new.
+        const storedEventCounts = this.#logName === 'newsletters'
+            ? {
+                new_recipient_event_count: result.storedDelivered + result.storedOpened + result.storedPermanentFailed,
+                new_delivered_count: result.storedDelivered,
+                new_opened_count: result.storedOpened,
+                new_permanent_failed_count: result.storedPermanentFailed,
+            }
+            : null;
         const throughput = totalDurationMs > 0 ? eventCount / (totalDurationMs / 1000) : 0;
         const apiPercent = totalDurationMs > 0 ? Math.round((apiPollingTimeMs / totalDurationMs) * 100) : 0;
         const processingPercent = totalDurationMs > 0 ? Math.round((processingTimeMs / totalDurationMs) * 100) : 0;
         const aggregationPercent = totalDurationMs > 0 ? Math.round((aggregationTimeMs / totalDurationMs) * 100) : 0;
         const batchMode = config.get('emailAnalytics:batchProcessing') ? 'BATCHED' : 'SEQUENTIAL';
-
         const logMessage = [
-            `${this.#logPrefix} Job complete: ${jobType}`,
+            `[Background Job] ${this.#jobType} processed ${jobType} | ${this.#logPrefix}`,
             `${eventCount} events in ${(totalDurationMs / 1000).toFixed(1)}s (${throughput.toFixed(2)} events/s)`,
+            ...(lagSeconds === null ? [] : [`Lag: ${(lagSeconds / 60).toFixed(1)}m`]),
+            ...(storedEventCounts
+                ? [
+                    `New recipient events: ${storedEventCounts.new_recipient_event_count} (opened=${result.storedOpened} delivered=${result.storedDelivered} failed=${result.storedPermanentFailed})`,
+                ]
+                : []),
             `Mode: ${batchMode}`,
             `Timings: API ${(apiPollingTimeMs / 1000).toFixed(1)}s (${apiPercent}%) / Processing ${(processingTimeMs / 1000).toFixed(1)}s (${processingPercent}%) / Aggregation ${(aggregationTimeMs / 1000).toFixed(1)}s (${aggregationPercent}%) [Email ${(emailAggregationTimeMs / 1000).toFixed(1)}s / Member ${(memberAggregationTimeMs / 1000).toFixed(1)}s]`,
-            `Events: opened=${result.opened} delivered=${result.delivered} failed=${result.permanentFailed + result.temporaryFailed} unprocessable=${result.unprocessable}`
+            `Events: opened=${result.opened} delivered=${result.delivered} failed=${result.permanentFailed + result.temporaryFailed} unprocessable=${result.unprocessable}`,
         ].join(' | ');
-
-        logging.info(logMessage);
-
+        logging_1.default.info({
+            system: {
+                event: 'job.completed',
+                job_type: this.#jobType,
+                task: jobType,
+                event_count: eventCount,
+                ...storedEventCounts,
+                duration_ms: totalDurationMs,
+                ...(lagSeconds === null ? {} : { lag_seconds: lagSeconds }),
+            },
+        }, logMessage);
         // We're only concerned with open throughput as this is displayed to users and is most sensitive to being up to date
         if (jobType === 'latest-opened') {
             const openThroughputEnabled = config.get('emailAnalytics:metrics:openThroughput:enabled');
@@ -108,130 +118,122 @@ class EmailAnalyticsServiceWrapper {
                 const metricName = this.#logName === 'newsletters'
                     ? 'email-analytics-open-throughput'
                     : `email-${this.#logName}-analytics-open-throughput`;
-                metrics.metric(metricName, {
+                this.#metrics.metric(metricName, {
                     value: throughput,
                     events: eventCount,
-                    duration: totalDurationMs
+                    duration: totalDurationMs,
                 });
             }
         }
     }
-
-    async fetchLatestOpenedEvents({maxEvents} = {maxEvents: Infinity}) {
-        const beginTimestamp = await this.service.getLastOpenedEventTimestamp();
-        const lagMinutes = (Date.now() - beginTimestamp.getTime()) / 60000;
-        const lagThreshold = config.get('emailAnalytics:openedJobLagWarningMinutes');
-
-        // NOTE: We only update the begin timestamp when we process events, so there's cases where we can have a false positive
-        //  - Ghost or Mailgun outages
-        //  - Lack of actual email activity
-        if (lagThreshold && lagMinutes > lagThreshold) {
-            logging.warn(`${this.#logPrefix} Opened events processing is ${lagMinutes.toFixed(1)} minutes behind (threshold: ${lagThreshold})`);
-        }
-
+    async #fetchAndLog(jobType, fetch, lagPipeline) {
         const fetchStartedAt = Date.now();
-        const fetchResult = await this.service.fetchLatestOpenedEvents({maxEvents});
+        const fetchResult = await fetch();
         const totalDuration = Date.now() - fetchStartedAt;
-
-        this._logJobCompletion('latest-opened', fetchResult, totalDuration);
-
+        // Lag is read after the fetch so a clean run counts as caught up
+        const lagSeconds = lagPipeline ? this.service.getStatus()[lagPipeline].lagSeconds : null;
+        this._logJobCompletion(jobType, fetchResult, totalDuration, lagSeconds);
         return fetchResult.eventCount;
     }
-
-    async fetchLatestNonOpenedEvents({maxEvents} = {maxEvents: Infinity}) {
-        const fetchStartedAt = Date.now();
-        const fetchResult = await this.service.fetchLatestNonOpenedEvents({maxEvents});
-        const totalDuration = Date.now() - fetchStartedAt;
-
-        this._logJobCompletion('latest', fetchResult, totalDuration);
-
-        return fetchResult.eventCount;
+    async fetchLatestOpenedEvents({ maxEvents = Infinity, signal = this.#shutdown.signal, } = {}) {
+        return this.#fetchAndLog('latest-opened', () => this.service.fetchLatestOpenedEvents({ maxEvents, signal }), 'latestOpened');
     }
-
-    async fetchMissing({maxEvents} = {maxEvents: Infinity}) {
-        const fetchStartedAt = Date.now();
-        const fetchResult = await this.service.fetchMissing({maxEvents});
-        const totalDuration = Date.now() - fetchStartedAt;
-
-        this._logJobCompletion('missing', fetchResult, totalDuration);
-
-        return fetchResult.eventCount;
+    async fetchLatestNonOpenedEvents({ maxEvents = Infinity, signal = this.#shutdown.signal, } = {}) {
+        return this.#fetchAndLog('latest', () => this.service.fetchLatestNonOpenedEvents({ maxEvents, signal }), 'latest');
     }
-
-    async fetchScheduled({maxEvents}) {
+    async fetchMissing({ maxEvents = Infinity, signal = this.#shutdown.signal, } = {}) {
+        // The missing-events sweep trails the delivery pipeline by design, so it has no lag of its own
+        return this.#fetchAndLog('missing', () => this.service.fetchMissing({ maxEvents, signal }));
+    }
+    async fetchScheduled({ maxEvents, signal = this.#shutdown.signal, }) {
         if (maxEvents < 300) {
             return 0;
         }
-
-        const fetchStartedAt = Date.now();
-        const fetchResult = await this.service.fetchScheduled({maxEvents});
-        const totalDuration = Date.now() - fetchStartedAt;
-
-        this._logJobCompletion('scheduled', fetchResult, totalDuration);
-
-        return fetchResult.eventCount;
+        return this.#fetchAndLog('scheduled', () => this.service.fetchScheduled({ maxEvents, signal }));
     }
-
     async startFetch() {
+        const startedAt = Date.now();
         if (!this.#restoredSchedule) {
             this.#restoredSchedule = true;
-            await this.service.restoreScheduled();
+            try {
+                await this.service.restoreScheduled();
+            }
+            catch (e) {
+                logging_1.default.error(e, `[Background Job] ${this.#jobType} failed while restoring scheduled events after ${Date.now() - startedAt}ms`);
+                throw e;
+            }
         }
-
         if (this.#fetching) {
-            logging.info(`Email analytics fetch for ${this.#logName} already running, skipping`);
+            logging_1.default.info(`[Background Job] ${this.#jobType} skipped because a fetch is already running`);
+            return;
+        }
+        // Kept for the whole run so a re-arm can't revive a run that is stopping
+        const signal = this.#shutdown.signal;
+        if (this.#stopping(signal)) {
             return;
         }
         this.#fetching = true;
-
         // NOTE: Data shows we can process ~2500 events per minute on Pro for a large-ish db (150k members).
         //       This can vary locally, but we should be conservative with the number of events we fetch.
         try {
             // Prioritize opens since they are the most important (only data directly displayed to users)
-            const c1 = await this.fetchLatestOpenedEvents({maxEvents: 10000});
-            if (c1 >= 10000) {
-                this._restartFetch('high opened event count');
+            const c1 = this.#fetchOpenedEvents
+                ? await this.fetchLatestOpenedEvents({ maxEvents: 10000, signal })
+                : 0;
+            if (this.#stopping(signal)) {
                 return;
             }
-
+            if (c1 >= 10000) {
+                return await this._restartFetch('high opened event count');
+            }
             // Set limits on how much we fetch without checkings for opened events. During surge events (following newsletter send)
             //  we want to make sure we don't spend too much time collecting delivery data.
-            const c2 = await this.fetchLatestNonOpenedEvents({maxEvents: 10000 - c1});
-            const c3 = await this.fetchMissing({maxEvents: 10000 - c1 - c2});
-
+            const c2 = await this.fetchLatestNonOpenedEvents({ maxEvents: 10000 - c1, signal });
+            if (this.#stopping(signal)) {
+                return;
+            }
+            const c3 = await this.fetchMissing({ maxEvents: 10000 - c1 - c2, signal });
+            if (this.#stopping(signal)) {
+                return;
+            }
             // Always restart immediately instead of waiting for the next scheduled job if we're fetching a lot of events
-            if ((c1 + c2 + c3) > 10000) {
-                this._restartFetch('high event count');
-                return;
+            if (c1 + c2 + c3 > 10000) {
+                return await this._restartFetch('high event count');
             }
-
             // Only backfill if we're not currently fetching a lot of events
-            const c4 = await this.fetchScheduled({maxEvents: 10000});
-            if (c4 > 0) {
-                this._restartFetch('scheduled backfill');
+            const c4 = await this.fetchScheduled({ maxEvents: 10000, signal });
+            if (this.#stopping(signal)) {
                 return;
             }
-
-            // Log summary if no events were found across all jobs
-            if (c1 + c2 + c3 + c4 === 0) {
-                logging.info(`${this.#logPrefix} Job complete - No events`);
+            if (c4 > 0) {
+                return await this._restartFetch('scheduled backfill');
             }
-
-            this.#fetching = false;
-        } catch (e) {
-            logging.error(e, `Error while fetching email analytics for ${this.#logName}`);
-
-            // Log again only the error, otherwise we lose the stack trace
-            logging.error(e);
+            // The message is unchanged so existing log queries keep matching; the
+            // structured fields are additive.
+            logging_1.default.info({
+                system: {
+                    event: this.#completionEvent,
+                    event_count: c1 + c2 + c3 + c4,
+                    duration_ms: Date.now() - startedAt,
+                },
+            }, `[Background Job] ${this.#jobType} completed in ${Date.now() - startedAt}ms with ${c1 + c2 + c3 + c4} events | ${this.#logPrefix}`);
         }
-        this.#fetching = false;
+        catch (e) {
+            logging_1.default.error(e, `[Background Job] ${this.#jobType} failed after ${Date.now() - startedAt}ms`);
+            // Log again only the error, otherwise we lose the stack trace
+            logging_1.default.error(e);
+        }
+        finally {
+            this.#fetching = false;
+        }
     }
-
+    // Awaited by its callers so a job handler awaiting startFetch() spans the
+    // whole run, which keeps the jobs runtime's completion timing honest and
+    // lets its shutdown drain cover the continuation.
     _restartFetch(reason) {
         this.#fetching = false;
-        logging.info(`${this.#logPrefix} Restarting fetch due to ${reason}`);
-        this.startFetch();
+        logging_1.default.info(`[Background Job] ${this.#jobType} continuing due to ${reason}`);
+        return this.startFetch();
     }
 }
-
-module.exports = EmailAnalyticsServiceWrapper;
+exports.EmailAnalyticsServiceWrapper = EmailAnalyticsServiceWrapper;

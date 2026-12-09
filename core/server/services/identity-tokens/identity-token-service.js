@@ -3,26 +3,29 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.IdentityTokenService = void 0;
 const jsonwebtoken_1 = require("jsonwebtoken");
 class IdentityTokenService {
-    privateKey;
+    signingKeys;
     issuer;
-    keyId;
-    constructor(privateKey, issuer, keyId) {
-        this.privateKey = privateKey;
+    constructor(signingKeys, issuer) {
+        this.signingKeys = signingKeys;
         this.issuer = issuer;
-        this.keyId = keyId;
     }
-    async getTokenForUser(email, role) {
+    async getTokenForUser(email, role, audience) {
         const claims = {
-            sub: email
+            sub: email,
         };
         if (typeof role === 'string') {
             claims.role = role;
         }
-        const token = (0, jsonwebtoken_1.sign)(claims, this.privateKey, {
+        if (typeof audience === 'string') {
+            claims.aud = audience;
+        }
+        const { privateKey, kid, legacy } = await this.signingKeys.getSigningKey();
+        const token = (0, jsonwebtoken_1.sign)(claims, privateKey, {
             issuer: this.issuer,
             expiresIn: '5m',
             algorithm: 'RS256',
-            keyid: this.keyId
+            allowInsecureKeySizes: legacy,
+            keyid: kid,
         });
         return token;
     }

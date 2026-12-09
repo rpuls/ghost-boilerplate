@@ -1,11 +1,9 @@
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+const filters_1 = require("../../../../../lib/filters");
+const notBridgy = (0, filters_1.parseCondition)(`source:-~^'https://brid.gy/'`);
 module.exports = {
     browse(_apiConfig, frame) {
-        // Force source:-~^'https://brid.gy/' to be added to the filter
-        const filterBridgy = `source:-~^'https://brid.gy/'`;
-        if (frame.options.filter) {
-            frame.options.filter = `${frame.options.filter}+${filterBridgy}`;
-        } else {
-            frame.options.filter = filterBridgy;
-        }
-    }
+        frame.options.filter = (0, filters_1.refine)(frame.options.filter, (0, filters_1.narrow)(notBridgy));
+    },
 };

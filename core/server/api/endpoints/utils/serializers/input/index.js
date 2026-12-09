@@ -1,65 +1,73 @@
 module.exports = {
-    get db() {
-        return require('./db');
-    },
+  get automations() {
+    return require('./automations');
+  },
 
-    get emails() {
-        return require('./emails');
-    },
+  get db() {
+    return require('./db');
+  },
 
-    get integrations() {
-        return require('./integrations');
-    },
+  get exports() {
+    return require('./exports');
+  },
 
-    get pages() {
-        return require('./pages');
-    },
+  get emails() {
+    return require('./emails');
+  },
 
-    get posts() {
-        return require('./posts');
-    },
+  get integrations() {
+    return require('./integrations');
+  },
 
-    get settings() {
-        return require('./settings');
-    },
+  get pages() {
+    return require('./pages');
+  },
 
-    get users() {
-        return require('./users');
-    },
+  get posts() {
+    return require('./posts');
+  },
 
-    get authors() {
-        return require('./authors');
-    },
+  get settings() {
+    return require('./settings');
+  },
 
-    get tags() {
-        return require('./tags');
-    },
+  get users() {
+    return require('./users');
+  },
 
-    get members() {
-        return require('./members');
-    },
+  get authors() {
+    return require('./authors');
+  },
 
-    get media() {
-        return require('./media');
-    },
+  get tags() {
+    return require('./tags');
+  },
 
-    get tiers() {
-        return require('./tiers');
-    },
+  get members() {
+    return require('./members');
+  },
 
-    get webhooks() {
-        return require('./webhooks');
-    },
+  get media() {
+    return require('./media');
+  },
 
-    get mentions() {
-        return require('./mentions');
-    },
+  get tiers() {
+    return require('./tiers');
+  },
 
-    get comments() {
-        return require('./comments');
-    },
+  get webhooks() {
+    return require('./webhooks');
+  },
 
-    get member_commenting() {
-        return require('./member-commenting');
-    }
+  get mentions() {
+    return require('./mentions');
+  },
+
+  get comments() {
+    return require('./comments');
+  },
+
+  get member_commenting() {
+    return require('./member-commenting');
+  },
 };

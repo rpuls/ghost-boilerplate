@@ -6,13 +6,13 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.SlackPingService = void 0;
 const errors_1 = __importDefault(require("@tryghost/errors"));
 const tpl_1 = __importDefault(require("@tryghost/tpl"));
-const moment_1 = __importDefault(require("moment"));
+const time_1 = require("#support/time");
 const constants_1 = require("./constants");
 /**
  * @TODO: change this function to check for the properties we depend on
  */
 function hasPostProperties(data) {
-    return Object.prototype.hasOwnProperty.call(data, 'html') && Object.prototype.hasOwnProperty.call(data, 'title') && Object.prototype.hasOwnProperty.call(data, 'slug');
+    return Object.hasOwn(data, 'html') && Object.hasOwn(data, 'title') && Object.hasOwn(data, 'slug');
 }
 class SlackPingService {
     blogIcon;
@@ -24,7 +24,7 @@ class SlackPingService {
     urlUtils;
     postListener;
     testListener;
-    constructor({ blogIcon, events, logging, request, settingsCache, urlService, urlUtils }) {
+    constructor({ blogIcon, events, logging, request, settingsCache, urlService, urlUtils, }) {
         this.blogIcon = blogIcon;
         this.events = events;
         this.logging = logging;
@@ -32,7 +32,7 @@ class SlackPingService {
         this.settingsCache = settingsCache;
         this.urlService = urlService;
         this.urlUtils = urlUtils;
-        // Stable references so removeListener() can de-register them across reboots.
+        // Stable references let this instance remove its own listeners.
         this.postListener = this.handlePostEvent.bind(this);
         this.testListener = this.handleTestEvent.bind(this);
     }
@@ -41,7 +41,7 @@ class SlackPingService {
         const url = this.settingsCache.get('slack_url');
         return {
             username,
-            url
+            url,
         };
     }
     ping(post) {
@@ -54,7 +54,7 @@ class SlackPingService {
         const blogTitle = this.settingsCache.get('title');
         // If this is a post, we want to send the link of the post
         if (hasPostProperties(post)) {
-            message = this.urlService.facade.getUrlForResource({ ...post, type: 'posts' }, { absolute: true });
+            message = this.urlService.getUrlForResource({ ...post, type: 'posts' }, { absolute: true });
             title = post.title ? post.title : null;
             author = post.authors ? post.authors[0] : null;
             if (post.custom_excerpt) {
@@ -77,7 +77,7 @@ class SlackPingService {
                     // Split into sentences
                     .split('.')
                     // Remove empty strings
-                    .filter(sentence => sentence.trim() !== '')
+                    .filter((sentence) => sentence.trim() !== '')
                     // Get the first three sentences
                     .slice(0, 3)
                     // Join 'em back together
@@ -97,10 +97,8 @@ class SlackPingService {
             if (post.type === 'page') {
                 return;
             }
-            // Don't ping for the default posts.
-            // This also handles the case where during Ghost's first run
-            // model loading inserts this post but permissions.init() hasn't
-            // (can't) run yet.
+            // Don't ping for the default posts, which are inserted during
+            // Ghost's first run before services are initialised.
             if (post.slug && constants_1.defaultPostSlugs.indexOf(post.slug) > -1) {
                 return;
             }
@@ -116,35 +114,41 @@ class SlackPingService {
                     attachments: [
                         {
                             fallback: 'Sorry, content cannot be shown.',
-                            title: title,
+                            title,
                             title_link: message,
                             author_name: blogTitle,
-                            image_url: post ? this.urlUtils.urlFor('image', { image: post.feature_image }, true) : null,
+                            image_url: post
+                                ? this.urlUtils.urlFor('image', { image: post.feature_image }, true)
+                                : null,
                             color: '#008952',
                             fields: [
                                 {
                                     title: 'Description',
                                     value: description,
-                                    short: false
-                                }
-                            ]
+                                    short: false,
+                                },
+                            ],
                         },
                         {
                             fallback: 'Sorry, content cannot be shown.',
                             color: '#008952',
-                            thumb_url: author ? this.urlUtils.urlFor('image', { image: author.profile_image }, true) : null,
+                            thumb_url: author
+                                ? this.urlUtils.urlFor('image', { image: author.profile_image }, true)
+                                : null,
                             fields: [
                                 {
                                     title: 'Author',
-                                    value: author ? `<${this.urlService.facade.getUrlForResource({ ...author, type: 'authors' }, { absolute: true })} | ${author.name}>` : null,
-                                    short: true
-                                }
+                                    value: author
+                                        ? `<${this.urlService.getUrlForResource({ ...author, type: 'authors' }, { absolute: true })} | ${author.name}>`
+                                        : null,
+                                    short: true,
+                                },
                             ],
                             footer: blogTitle,
                             footer_icon: this.blogIcon.getIconUrl({ absolute: true }),
-                            ts: (0, moment_1.default)().unix()
-                        }
-                    ]
+                            ts: (0, time_1.getUnixTime)(),
+                        },
+                    ],
                 };
             }
             else {
@@ -152,19 +156,20 @@ class SlackPingService {
                     text: message,
                     unfurl_links: true,
                     icon_url: this.blogIcon.getIconUrl({ absolute: true }),
-                    username
+                    username,
                 };
             }
             return this.request(slackSettings.url, {
+                method: 'POST',
                 body: JSON.stringify(slackData),
                 headers: {
-                    'Content-type': 'application/json'
-                }
+                    'Content-type': 'application/json',
+                },
             }).catch((err) => {
                 this.logging.error(new errors_1.default.InternalServerError({
-                    err: err,
+                    err,
                     context: (0, tpl_1.default)(constants_1.messages.requestFailedError, { service: 'slack' }),
-                    help: (0, tpl_1.default)(constants_1.messages.requestFailedHelp, { url: 'https://ghost.org/docs/' })
+                    help: (0, tpl_1.default)(constants_1.messages.requestFailedHelp, { url: 'https://docs.ghost.org/' }),
                 }));
             });
         }
@@ -184,7 +189,7 @@ class SlackPingService {
             // tags are needed so the lazy URL service can evaluate collection
             // filters (e.g. `tag:foo`) when resolving the post URL; without them
             // a tag-filtered post resolves to /404/
-            tags: model.related('tags').toJSON()
+            tags: model.related('tags').toJSON(),
         });
     }
     /**
@@ -193,7 +198,7 @@ class SlackPingService {
      */
     handleTestEvent() {
         this.ping({
-            message: 'Heya! This is a test notification from your Ghost blog :smile:. Seems to work fine!'
+            message: 'Heya! This is a test notification from your Ghost blog :smile:. Seems to work fine!',
         });
     }
     /**
@@ -206,9 +211,11 @@ class SlackPingService {
         this.events
             .removeListener('post.published', this.postListener)
             .on('post.published', this.postListener);
-        this.events
-            .removeListener('slack.test', this.testListener)
-            .on('slack.test', this.testListener);
+        this.events.removeListener('slack.test', this.testListener).on('slack.test', this.testListener);
+    }
+    unsubscribeEvents() {
+        this.events.removeListener('post.published', this.postListener);
+        this.events.removeListener('slack.test', this.testListener);
     }
 }
 exports.SlackPingService = SlackPingService;

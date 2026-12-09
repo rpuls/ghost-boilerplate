@@ -69,8 +69,8 @@ async function entryController(req, res, next) {
     debug('entryController', res.routerOptions);
     try {
         // A gift view is html-only. Redirecting before the lookup keeps the
-        // token off the read, so markdown paths can never see an unlocked entry.
-        if (giftLinks.isGiftRequest(req) && (markdown.isMdRequest(res) || markdown.isAcceptsRequest(req))) {
+        // token off the read, so `.md` paths can never see an unlocked entry.
+        if (giftLinks.isGiftRequest(req) && markdown.isMdRequest(res)) {
             return giftLinks.stripGiftAndRedirect(req, res);
         }
         // The raw gift token rides the lookup as read context; the API read
@@ -78,7 +78,9 @@ async function entryController(req, res, next) {
         const giftToken = giftLinks.isGiftRequest(req) ? giftLinks.giftToken(req) : null;
         let lookup;
         try {
-            lookup = await dataService.entryLookup(req.path, res.routerOptions, res.locals, { giftToken });
+            lookup = await dataService.entryLookup(req.path, res.routerOptions, res.locals, {
+                giftToken,
+            });
         }
         catch (err) {
             if (giftLinks.isInvalidGiftTokenError(err)) {
@@ -98,17 +100,11 @@ async function entryController(req, res, next) {
         // equal the entry's canonical (html) path, so the redirect would always
         // fire and 301 the request to html, losing the markdown intent.
         if (markdown.isMdRequest(res)) {
-            return markdown.serveMdRequest(req, res, entry);
+            return await markdown.serveMdRequest(req, res, entry);
         }
         if (isPermalinkStale(req, entry)) {
             debug('redirect');
             return urlUtils.redirect301(res, (0, canonical_url_1.default)(req, entry));
-        }
-        // MUST run after the permalink redirect above: negotiation rides on the
-        // canonical URL, so a stale dated-permalink URL is 301'd to canonical
-        // first, then markdown is served.
-        if (markdown.isAcceptsRequest(req) && markdown.isPublic(entry)) {
-            return markdown.serveAcceptsRequest(res, entry);
         }
         if (giftLinks.isGiftRequest(req)) {
             if (!giftToken) {
@@ -124,4 +120,3 @@ async function entryController(req, res, next) {
         return renderer.handleError(next)(err);
     }
 }
-;

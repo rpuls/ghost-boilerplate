@@ -1,10 +1,52 @@
-const logging = require('@tryghost/logging');
-const {commands} = require('../../schema');
+"use strict";
+var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() { return m[k]; } };
+    }
+    Object.defineProperty(o, k2, desc);
+}) : (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    o[k2] = m[k];
+}));
+var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
+    Object.defineProperty(o, "default", { enumerable: true, value: v });
+}) : function(o, v) {
+    o["default"] = v;
+});
+var __importStar = (this && this.__importStar) || (function () {
+    var ownKeys = function(o) {
+        ownKeys = Object.getOwnPropertyNames || function (o) {
+            var ar = [];
+            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
+            return ar;
+        };
+        return ownKeys(o);
+    };
+    return function (mod) {
+        if (mod && mod.__esModule) return mod;
+        var result = {};
+        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
+        __setModuleDefault(result, mod);
+        return result;
+    };
+})();
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.createAddColumnMigration = createAddColumnMigration;
+exports.createDropColumnMigration = createDropColumnMigration;
+exports.createSetNullableMigration = createSetNullableMigration;
+exports.createAddIndexMigration = createAddIndexMigration;
+exports.createRenameColumnMigration = createRenameColumnMigration;
+exports.createDropNullableMigration = createDropNullableMigration;
+const logging_1 = __importDefault(require("@tryghost/logging"));
+const db = __importStar(require("../../db"));
+const migrations_1 = require("./migrations");
+const schema_1 = require("../../schema");
 const DatabaseInfo = require('@tryghost/database-info');
-const db = require('../../db');
-
-const {createNonTransactionalMigration, createTransactionalMigration} = require('./migrations');
-
 /**
  * Builds a migration that runs inside a transaction on MySQL but NOT on SQLite.
  *
@@ -13,91 +55,67 @@ const {createNonTransactionalMigration, createTransactionalMigration} = require(
  * a transaction is open. So on SQLite the migration must run non-transactionally
  * (see applyNullableChange). MySQL alters the column in place and keeps the
  * transaction it has always used.
- *
- * @param {(connection: import('knex').Knex) => Promise<void>} up
- * @param {(connection: import('knex').Knex) => Promise<void>} down
- * @returns {Migration}
  */
 function createNullableMigration(up, down) {
     const transaction = !DatabaseInfo.isSQLite(db.knex);
-
     return {
         config: {
-            transaction
+            transaction,
         },
         async up(config) {
-            await up(config.transacting || config.connection);
+            await up((config.transacting || config.connection));
         },
         async down(config) {
-            await down(config.transacting || config.connection);
-        }
+            await down((config.transacting || config.connection));
+        },
     };
 }
-
-/**
- * @param {string} table
- * @param {string} column
- * @param {Object} columnDefinition
- *
- * @returns {Migration}
- */
 function createAddColumnMigration(table, column, columnDefinition, options = {}) {
-    return createNonTransactionalMigration(
-        // up
-        commands.createColumnMigration({
-            table,
-            column,
-            dbIsInCorrectState: hasColumn => hasColumn === true,
-            operation: commands.addColumn,
-            operationVerb: 'Adding',
-            columnDefinition,
-            options
-        }),
-        // down
-        commands.createColumnMigration({
-            table,
-            column,
-            dbIsInCorrectState: hasColumn => hasColumn === false,
-            operation: commands.dropColumn,
-            operationVerb: 'Removing',
-            columnDefinition,
-            options
-        })
-    );
+    return (0, migrations_1.createNonTransactionalMigration)(
+    // up
+    schema_1.commands.createColumnMigration({
+        table,
+        column,
+        dbIsInCorrectState: (hasColumn) => hasColumn === true,
+        operation: schema_1.commands.addColumn,
+        operationVerb: 'Adding',
+        columnDefinition,
+        options,
+    }), 
+    // down
+    schema_1.commands.createColumnMigration({
+        table,
+        column,
+        dbIsInCorrectState: (hasColumn) => hasColumn === false,
+        operation: schema_1.commands.dropColumn,
+        operationVerb: 'Removing',
+        columnDefinition,
+        options,
+    }));
 }
-
-/**
- * @param {string} table
- * @param {string} column
- * @param {Object} columnDefinition
- *
- * @returns {Migration}
- */
 function createDropColumnMigration(table, column, columnDefinition, options = {}) {
-    return createNonTransactionalMigration(
-        // up
-        commands.createColumnMigration({
-            table,
-            column,
-            dbIsInCorrectState: hasColumn => hasColumn === false,
-            operation: commands.dropColumn,
-            operationVerb: 'Removing',
-            columnDefinition,
-            options
-        }),
-        // down
-        commands.createColumnMigration({
-            table,
-            column,
-            dbIsInCorrectState: hasColumn => hasColumn === true,
-            operation: commands.addColumn,
-            operationVerb: 'Adding',
-            columnDefinition,
-            options
-        })
-    );
+    return (0, migrations_1.createNonTransactionalMigration)(
+    // up
+    schema_1.commands.createColumnMigration({
+        table,
+        column,
+        dbIsInCorrectState: (hasColumn) => hasColumn === false,
+        operation: schema_1.commands.dropColumn,
+        operationVerb: 'Removing',
+        columnDefinition,
+        options,
+    }), 
+    // down
+    schema_1.commands.createColumnMigration({
+        table,
+        column,
+        dbIsInCorrectState: (hasColumn) => hasColumn === true,
+        operation: schema_1.commands.addColumn,
+        operationVerb: 'Adding',
+        columnDefinition,
+        options,
+    }));
 }
-
 /**
  * Applies a column nullability change, disabling foreign key checks around it in
  * the way each database engine requires.
@@ -114,235 +132,169 @@ function createDropColumnMigration(table, column, columnDefinition, options = {}
  * MySQL alters the column in place inside the migration's transaction, so `knex`
  * here is already that transaction. We only disable foreign key checks when the
  * caller opts in; running `SET FOREIGN_KEY_CHECKS` on the transaction keeps it on
- * the same connection as the ALTER.
- *
- * @param {import('knex').Knex} knex
- * @param {'setNullable'|'dropNullable'} operation
- * @param {string} table
- * @param {string} column
- * @param {boolean} [disableForeignKeyChecks] MySQL only; ignored on SQLite
+ * the same connection as the ALTER. `disableForeignKeyChecks` is MySQL only.
  */
 async function applyNullableChange(knex, operation, table, column, disableForeignKeyChecks = false) {
     if (DatabaseInfo.isSQLite(knex)) {
         await knex.raw('PRAGMA foreign_keys = OFF;');
         try {
-            await commands[operation](table, column, knex);
-        } finally {
+            await schema_1.commands[operation](table, column, knex);
+        }
+        finally {
             await knex.raw('PRAGMA foreign_keys = ON;');
         }
-    } else if (disableForeignKeyChecks) {
+    }
+    else if (disableForeignKeyChecks) {
         await knex.raw('SET FOREIGN_KEY_CHECKS=0;');
         try {
-            await commands[operation](table, column, knex);
-        } finally {
+            await schema_1.commands[operation](table, column, knex);
+        }
+        finally {
             await knex.raw('SET FOREIGN_KEY_CHECKS=1;');
         }
-    } else {
-        await commands[operation](table, column, knex);
+    }
+    else {
+        await schema_1.commands[operation](table, column, knex);
     }
 }
-
 /**
- * @param {string} table
- * @param {string} column
- * @param {Object} options
- * @param {boolean} options.disableForeignKeyChecks Disable foreign key checks for the down operation (when dropping nullable)
- * @returns {Migration}
+ * `disableForeignKeyChecks` applies to the down operation (when dropping nullable).
  */
 function createSetNullableMigration(table, column, options = {}) {
-    return createNullableMigration(
-        async function up(knex) {
-            try {
-                // Check if column is already nullable
-                const isNullable = await isColumnNullable(table, column, knex);
-                if (isNullable) {
-                    logging.warn(`Setting nullable: ${table}.${column} - skipping as column is already nullable`);
-                    return;
-                }
-            } catch (error) {
-                // If we can't check the column status, proceed with the migration
-                // This maintains backward compatibility with implementation before checks were added
-                logging.warn(`Could not check nullable status for ${table}.${column}, proceeding with migration: ${error.message}`);
+    return createNullableMigration(async function up(knex) {
+        try {
+            // Check if column is already nullable
+            const isNullable = await isColumnNullable(table, column, knex);
+            if (isNullable) {
+                logging_1.default.warn(`Setting nullable: ${table}.${column} - skipping as column is already nullable`);
+                return;
             }
-
-            logging.info(`Setting nullable: ${table}.${column}`);
-            await applyNullableChange(knex, 'setNullable', table, column);
-        },
-        async function down(knex) {
-            try {
-                // Check if column is already not nullable
-                const isNotNullable = await isColumnNotNullable(table, column, knex);
-                if (isNotNullable) {
-                    logging.warn(`Dropping nullable: ${table}.${column} - skipping as column is already not nullable`);
-                    return;
-                }
-            } catch (error) {
-                // If we can't check the column status, proceed with the migration
-                // This maintains backward compatibility with implementation before checks were added
-                logging.warn(`Could not check nullable status for ${table}.${column}, proceeding with migration: ${error.message}`);
-            }
-
-            logging.info(`Dropping nullable: ${table}.${column}${options.disableForeignKeyChecks ? ' with foreign keys disabled' : ''}`);
-            await applyNullableChange(knex, 'dropNullable', table, column, options.disableForeignKeyChecks);
         }
-    );
+        catch (error) {
+            // If we can't check the column status, proceed with the migration
+            // This maintains backward compatibility with implementation before checks were added
+            logging_1.default.warn(`Could not check nullable status for ${table}.${column}, proceeding with migration: ${error.message}`);
+        }
+        logging_1.default.info(`Setting nullable: ${table}.${column}`);
+        await applyNullableChange(knex, 'setNullable', table, column);
+    }, async function down(knex) {
+        try {
+            // Check if column is already not nullable
+            const isNotNullable = await isColumnNotNullable(table, column, knex);
+            if (isNotNullable) {
+                logging_1.default.warn(`Dropping nullable: ${table}.${column} - skipping as column is already not nullable`);
+                return;
+            }
+        }
+        catch (error) {
+            // If we can't check the column status, proceed with the migration
+            // This maintains backward compatibility with implementation before checks were added
+            logging_1.default.warn(`Could not check nullable status for ${table}.${column}, proceeding with migration: ${error.message}`);
+        }
+        logging_1.default.info(`Dropping nullable: ${table}.${column}${options.disableForeignKeyChecks ? ' with foreign keys disabled' : ''}`);
+        await applyNullableChange(knex, 'dropNullable', table, column, options.disableForeignKeyChecks);
+    });
 }
-
 /**
- * @param {string} table
- * @param {string[]|string} columns One or multiple columns (in case the index should be for multiple columns)
- * @param {object} [options]
- * @param {number} [options.length] MySQL only: create a prefix index of this many characters
- * @returns {Migration}
+ * @param columns One or multiple columns (in case the index should be for multiple columns)
+ * @param options.length MySQL only: create a prefix index of this many characters
+ * @param options.indexName Name for the index, for when the one knex derives from the
+ * table and every column would overrun MySQL's 64-character limit
  */
 function createAddIndexMigration(table, columns, options = {}) {
-    return createTransactionalMigration(
-        async function up(knex) {
-            await commands.addIndex(table, columns, knex, options);
-        },
-        async function down(knex) {
-            await commands.dropIndex(table, columns, knex);
-        }
-    );
+    return (0, migrations_1.createTransactionalMigration)(async function up(knex) {
+        await schema_1.commands.addIndex(table, columns, knex, options);
+    }, async function down(knex) {
+        await schema_1.commands.dropIndex(table, columns, knex, options.indexName);
+    });
 }
-
 /**
- * @param {string} table
- * @param {string} from
- * @param {string} to
- *
- * @returns {Migration}
+ * @param options.algorithm MySQL only
  */
-function createRenameColumnMigration(table, from, to) {
-    return createNonTransactionalMigration(
-        async function up(knex) {
-            const hasColumn = await knex.schema.hasColumn(table, to);
-            if (hasColumn) {
-                logging.warn(`Renaming ${table}.${from} to ${table}.${to} column - skipping as column ${table}.${to} already exists`);
-            } else {
-                await commands.renameColumn(table, from, to, knex);
-            }
-        },
-        async function down(knex) {
-            const hasColumn = await knex.schema.hasColumn(table, from);
-            if (hasColumn) {
-                logging.warn(`Renaming ${table}.${to} to ${table}.${from} column - skipping as column ${table}.${from} already exists`);
-            } else {
-                await commands.renameColumn(table, to, from, knex);
-            }
+function createRenameColumnMigration(table, from, to, options = {}) {
+    return (0, migrations_1.createNonTransactionalMigration)(async function up(knex) {
+        const hasColumn = await knex.schema.hasColumn(table, to);
+        if (hasColumn) {
+            logging_1.default.warn(`Renaming ${table}.${from} to ${table}.${to} column - skipping as column ${table}.${to} already exists`);
         }
-    );
+        else {
+            await schema_1.commands.renameColumn(table, from, to, knex, options);
+        }
+    }, async function down(knex) {
+        const hasColumn = await knex.schema.hasColumn(table, from);
+        if (hasColumn) {
+            logging_1.default.warn(`Renaming ${table}.${to} to ${table}.${from} column - skipping as column ${table}.${from} already exists`);
+        }
+        else {
+            await schema_1.commands.renameColumn(table, to, from, knex, options);
+        }
+    });
 }
-
 /**
  * Check if a column is already not nullable
- * @param {string} table
- * @param {string} column
- * @param {import('knex').Knex} knex
- * @returns {Promise<boolean>}
  */
 async function isColumnNotNullable(table, column, knex) {
     if (DatabaseInfo.isSQLite(knex)) {
         const response = await knex.raw('PRAGMA table_info(??)', [table]);
-        const columnInfo = response.find(col => col.name === column);
-        return columnInfo && columnInfo.notnull === 1;
-    } else {
+        const columnInfo = response.find((col) => col.name === column);
+        return columnInfo?.notnull === 1;
+    }
+    else {
         const response = await knex.raw('SHOW COLUMNS FROM ??', [table]);
-        const columnInfo = response[0].find(col => col.Field === column);
-        return columnInfo && columnInfo.Null === 'NO';
+        const columnInfo = response[0].find((col) => col.Field === column);
+        return columnInfo?.Null === 'NO';
     }
 }
-
 /**
  * Check if a column is already nullable
- * @param {string} table
- * @param {string} column
- * @param {import('knex').Knex} knex
- * @returns {Promise<boolean>}
  */
 async function isColumnNullable(table, column, knex) {
     if (DatabaseInfo.isSQLite(knex)) {
         const response = await knex.raw('PRAGMA table_info(??)', [table]);
-        const columnInfo = response.find(col => col.name === column);
-        return columnInfo && columnInfo.notnull === 0;
-    } else {
+        const columnInfo = response.find((col) => col.name === column);
+        return columnInfo?.notnull === 0;
+    }
+    else {
         const response = await knex.raw('SHOW COLUMNS FROM ??', [table]);
-        const columnInfo = response[0].find(col => col.Field === column);
-        return columnInfo && columnInfo.Null === 'YES';
+        const columnInfo = response[0].find((col) => col.Field === column);
+        return columnInfo?.Null === 'YES';
     }
 }
-
 /**
- * @param {string} table
- * @param {string} column
- * @param {Object} options
- * @param {boolean} options.disableForeignKeyChecks Disable foreign key checks for the up operation (when dropping nullable)
- * @returns {Migration}
+ * `disableForeignKeyChecks` applies to the up operation (when dropping nullable).
  */
 function createDropNullableMigration(table, column, options = {}) {
-    return createNullableMigration(
-        async function up(knex) {
-            try {
-                // Check if column is already not nullable
-                const isNotNullable = await isColumnNotNullable(table, column, knex);
-                if (isNotNullable) {
-                    logging.warn(`Dropping nullable: ${table}.${column} - skipping as column is already not nullable`);
-                    return;
-                }
-            } catch (error) {
-                // If we can't check the column status, proceed with the migration
-                // This maintains backward compatibility with implementation before checks were added
-                logging.warn(`Could not check nullable status for ${table}.${column}, proceeding with migration: ${error.message}`);
+    return createNullableMigration(async function up(knex) {
+        try {
+            // Check if column is already not nullable
+            const isNotNullable = await isColumnNotNullable(table, column, knex);
+            if (isNotNullable) {
+                logging_1.default.warn(`Dropping nullable: ${table}.${column} - skipping as column is already not nullable`);
+                return;
             }
-
-            logging.info(`Dropping nullable: ${table}.${column}${options.disableForeignKeyChecks ? ' with foreign keys disabled' : ''}`);
-            await applyNullableChange(knex, 'dropNullable', table, column, options.disableForeignKeyChecks);
-        },
-        async function down(knex) {
-            try {
-                // Check if column is already nullable
-                const isNullable = await isColumnNullable(table, column, knex);
-                if (isNullable) {
-                    logging.warn(`Setting nullable: ${table}.${column} - skipping as column is already nullable`);
-                    return;
-                }
-            } catch (error) {
-                // If we can't check the column status, proceed with the migration
-                // This maintains backward compatibility with implementation before checks were added
-                logging.warn(`Could not check nullable status for ${table}.${column}, proceeding with migration: ${error.message}`);
-            }
-
-            logging.info(`Setting nullable: ${table}.${column}`);
-            await applyNullableChange(knex, 'setNullable', table, column);
         }
-    );
+        catch (error) {
+            // If we can't check the column status, proceed with the migration
+            // This maintains backward compatibility with implementation before checks were added
+            logging_1.default.warn(`Could not check nullable status for ${table}.${column}, proceeding with migration: ${error.message}`);
+        }
+        logging_1.default.info(`Dropping nullable: ${table}.${column}${options.disableForeignKeyChecks ? ' with foreign keys disabled' : ''}`);
+        await applyNullableChange(knex, 'dropNullable', table, column, options.disableForeignKeyChecks);
+    }, async function down(knex) {
+        try {
+            // Check if column is already nullable
+            const isNullable = await isColumnNullable(table, column, knex);
+            if (isNullable) {
+                logging_1.default.warn(`Setting nullable: ${table}.${column} - skipping as column is already nullable`);
+                return;
+            }
+        }
+        catch (error) {
+            // If we can't check the column status, proceed with the migration
+            // This maintains backward compatibility with implementation before checks were added
+            logging_1.default.warn(`Could not check nullable status for ${table}.${column}, proceeding with migration: ${error.message}`);
+        }
+        logging_1.default.info(`Setting nullable: ${table}.${column}`);
+        await applyNullableChange(knex, 'setNullable', table, column);
+    });
 }
-
-module.exports = {
-    createAddColumnMigration,
-    createDropColumnMigration,
-    createSetNullableMigration,
-    createDropNullableMigration,
-    createRenameColumnMigration,
-    createAddIndexMigration
-};
-
-/**
- * @typedef {Object} TransactionalMigrationFunctionOptions
- *
- * @prop {import('knex').Knex} transacting
- */
-
-/**
- * @typedef {(options: TransactionalMigrationFunctionOptions) => Promise<void>} TransactionalMigrationFunction
- */
-
-/**
- * @typedef {Object} Migration
- *
- * @prop {Object} config
- * @prop {boolean} config.transaction
- *
- * @prop {TransactionalMigrationFunction} up
- * @prop {TransactionalMigrationFunction} down
- */

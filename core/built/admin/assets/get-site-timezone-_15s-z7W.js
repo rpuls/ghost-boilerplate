@@ -1,0 +1,2 @@
+(function(){try{var e=typeof globalThis<`u`?globalThis:typeof window<`u`?window:typeof global<`u`?global:typeof self<`u`?self:{},t=new e.Error().stack;t&&(e._sentryDebugIds=e._sentryDebugIds||{},e._sentryDebugIds[t]=`0bbcba9a-809e-4804-bcc9-a91edbcf8931`,e._sentryDebugIdIdentifier=`sentry-dbid-0bbcba9a-809e-4804-bcc9-a91edbcf8931`)}catch{}})();var e=e=>{for(let t of e)if(t.key===`timezone`){let e=t.value;if(typeof e!=`string`)throw TypeError(`Site timezone setting is not a string`);return e}return`Etc/UTC`};export{e as t};
+//# debugId=0bbcba9a-809e-4804-bcc9-a91edbcf8931

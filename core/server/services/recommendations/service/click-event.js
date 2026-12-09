@@ -25,7 +25,7 @@ class ClickEvent {
             id,
             recommendationId: data.recommendationId,
             memberId: data.memberId ?? null,
-            createdAt: data.createdAt ?? new Date()
+            createdAt: data.createdAt ?? new Date(),
         };
         return new ClickEvent(d);
     }

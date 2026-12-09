@@ -1,0 +1,2 @@
+(function(){try{var e=typeof globalThis<`u`?globalThis:typeof window<`u`?window:typeof global<`u`?global:typeof self<`u`?self:{},t=new e.Error().stack;t&&(e._sentryDebugIds=e._sentryDebugIds||{},e._sentryDebugIds[t]=`48ff6ebe-2e90-436b-8a93-fd7b63efc611`,e._sentryDebugIdIdentifier=`sentry-dbid-48ff6ebe-2e90-436b-8a93-fd7b63efc611`)}catch{}})();import{y as e}from"./chunk-Z7SQORRT-Bu306D5E.js";var t=()=>{let[t]=e();return{getParam:e=>t.get(e)}};export{t};
+//# debugId=48ff6ebe-2e90-436b-8a93-fd7b63efc611

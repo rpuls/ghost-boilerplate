@@ -1,52 +1,65 @@
-// # CacheControl Middleware
-// Usage: cacheControl(profile), where profile is one of 'public' or 'private'
-// After: checkIsPrivate
-// Before: routes
-// App: Admin|Site|API
-//
-// Allows each app to declare its own default caching rules
-
-const isString = require('lodash/isString');
-
-/**
- * @param {'public'|'private'|'noCache'} profile Use "private" if you do not want caching
- * @param {object} [options]
- * @param {number} [options.maxAge] The max-age in seconds to use when profile is "public"
- * @param {number} [options.staleWhileRevalidate] The stale-while-revalidate in seconds to use when profile is "public"
- */
-const cacheControl = (profile, options = {maxAge: 0}) => {
-    const isOptionHasProperty = property => Object.prototype.hasOwnProperty.call(options, property);
-    const publicOptions = [
-        'public',
-        `max-age=${options.maxAge}`,
-        isOptionHasProperty('staleWhileRevalidate') ? `stale-while-revalidate=${options.staleWhileRevalidate}` : ''
-    ];
-
-    const profiles = {
-        public: publicOptions.filter(option => option).join(', '),
-        noCache: 'no-cache, max-age=0, no-store, must-revalidate, max-stale=0, post-check=0, pre-check=0',
-        private: 'no-cache, private, no-store, must-revalidate, max-stale=0, post-check=0, pre-check=0'
-    };
-
-    let output;
-
-    if (isString(profile) && Object.prototype.hasOwnProperty.call(profiles, profile)) {
-        output = profiles[profile];
+"use strict";
+var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() { return m[k]; } };
     }
-
-    /**
-     * @param {import('express').Request} req
-     * @param {import('express').Response} res
-     * @param {() => void} next
-     *
-     * @returns {void}
-     */
-    return function cacheControlHeaders(req, res, next) {
-        if (output) {
-            res.set({'Cache-Control': output});
+    Object.defineProperty(o, k2, desc);
+}) : (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    o[k2] = m[k];
+}));
+var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
+    Object.defineProperty(o, "default", { enumerable: true, value: v });
+}) : function(o, v) {
+    o["default"] = v;
+});
+var __importStar = (this && this.__importStar) || (function () {
+    var ownKeys = function(o) {
+        ownKeys = Object.getOwnPropertyNames || function (o) {
+            var ar = [];
+            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
+            return ar;
+        };
+        return ownKeys(o);
+    };
+    return function (mod) {
+        if (mod && mod.__esModule) return mod;
+        var result = {};
+        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
+        __setModuleDefault(result, mod);
+        return result;
+    };
+})();
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.cacheControl = void 0;
+const errors = __importStar(require("@tryghost/errors"));
+const cacheControl = (...args) => {
+    const [profile, options] = args;
+    let value;
+    switch (profile) {
+        case 'public':
+            value = `public, max-age=${options?.maxAge ?? 0}`;
+            break;
+        case 'private':
+            value =
+                'no-cache, private, no-store, must-revalidate, max-stale=0, post-check=0, pre-check=0';
+            break;
+        case 'noCache':
+            value =
+                'no-cache, max-age=0, no-store, must-revalidate, max-stale=0, post-check=0, pre-check=0';
+            break;
+        default: {
+            const exhaustiveCheck = profile;
+            throw new errors.IncorrectUsageError({
+                message: `Invalid cache control profile: ${exhaustiveCheck}`,
+            });
         }
+    }
+    return function cacheControlHeaders(_req, res, next) {
+        res.setHeader('Cache-Control', value);
         next();
     };
 };
-
-module.exports = cacheControl;
+exports.cacheControl = cacheControl;

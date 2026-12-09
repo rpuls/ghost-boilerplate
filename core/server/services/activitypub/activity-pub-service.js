@@ -5,7 +5,6 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.ActivityPubService = void 0;
 const bson_objectid_1 = __importDefault(require("bson-objectid"));
-const node_fetch_1 = __importDefault(require("node-fetch"));
 class ActivityPubService {
     knex;
     siteUrl;
@@ -23,31 +22,31 @@ class ActivityPubService {
                 event: 'post.published',
                 target_url: new URL('.ghost/activitypub/v1/webhooks/post/published', this.siteUrl),
                 api_version: 'v5.100.0',
-                secret
+                secret,
             },
             {
                 event: 'post.deleted',
                 target_url: new URL('.ghost/activitypub/v1/webhooks/post/deleted', this.siteUrl),
                 api_version: 'v5.100.0',
-                secret
+                secret,
             },
             {
                 event: 'post.unpublished',
                 target_url: new URL('.ghost/activitypub/v1/webhooks/post/unpublished', this.siteUrl),
                 api_version: 'v5.100.0',
-                secret
+                secret,
             },
             {
                 event: 'post.published.edited',
                 target_url: new URL('.ghost/activitypub/v1/webhooks/post/updated', this.siteUrl),
                 api_version: 'v5.100.0',
-                secret
-            }
+                secret,
+            },
         ];
     }
-    async checkWebhookState(expectedWebhooks, integration) {
+    async checkWebhookState(expectedWebhooks, integration, knex = this.knex) {
         this.logging.info(`Checking ActivityPub Webhook state`);
-        const webhooks = await this.knex
+        const webhooks = await knex
             .select('*')
             .from('webhooks')
             .where('integration_id', '=', integration.id);
@@ -57,7 +56,9 @@ class ActivityPubService {
         }
         for (const expectedWebhook of expectedWebhooks) {
             const foundWebhook = webhooks.find((webhook) => {
-                return webhook.event === expectedWebhook.event && webhook.target_url === expectedWebhook.target_url.href && webhook.secret === expectedWebhook.secret;
+                return (webhook.event === expectedWebhook.event &&
+                    webhook.target_url === expectedWebhook.target_url.href &&
+                    webhook.secret === expectedWebhook.secret);
             });
             if (!foundWebhook) {
                 this.logging.error(`Could not find webhook for ${expectedWebhook.event} ${expectedWebhook.target_url}`);
@@ -69,12 +70,25 @@ class ActivityPubService {
     async getWebhookSecret() {
         try {
             const token = await this.getOwnerUserToken();
-            const res = await (0, node_fetch_1.default)(new URL('.ghost/activitypub/v1/site/', this.siteUrl), {
+            const res = await fetch(new URL('.ghost/activitypub/v1/site/', this.siteUrl), {
                 headers: {
-                    Authorization: `Bearer ${token}`
-                }
+                    Authorization: `Bearer ${token}`,
+                },
             });
+            // The ActivityPub service never answers 404 here, so no service is routed to this site
+            if (res.status === 404) {
+                this.logging.info('No ActivityPub service found - skipping webhook setup');
+                return null;
+            }
+            if (!res.ok) {
+                this.logging.warn(`ActivityPub is unavailable (${res.status}) - skipping webhook setup`);
+                return null;
+            }
             const body = await res.json();
+            if (!body.webhook_secret) {
+                this.logging.error('No webhook secret found - cannot initialise');
+                return null;
+            }
             return body.webhook_secret;
         }
         catch (err) {
@@ -100,10 +114,7 @@ class ActivityPubService {
             this.logging.error('No ActivityPub integration found - cannot remove webhooks');
             return;
         }
-        await this.knex
-            .del()
-            .from('webhooks')
-            .where('integration_id', '=', integration.id);
+        await this.knex.del().from('webhooks').where('integration_id', '=', integration.id);
     }
     async initialiseWebhooks() {
         const integration = await this.knex
@@ -118,44 +129,42 @@ class ActivityPubService {
         }
         const secret = await this.getWebhookSecret();
         if (!secret) {
-            this.logging.error('No webhook secret found - cannot initialise');
             return;
         }
         const expectedWebhooks = this.getExpectedWebhooks(secret);
-        const isInCorrectState = await this.checkWebhookState(expectedWebhooks, integration);
-        if (isInCorrectState) {
-            this.logging.info(`ActivityPub webhooks in correct state`);
-            return;
-        }
-        this.logging.info(`ActivityPub webhooks in incorrect state, deleting all of them and starting fresh`);
-        await this.knex
-            .del()
-            .from('webhooks')
-            .where('integration_id', '=', integration.id);
-        const webhooksToInsert = expectedWebhooks.map((expectedWebhook) => {
-            return {
-                id: (new bson_objectid_1.default).toHexString(),
-                event: expectedWebhook.event,
-                target_url: expectedWebhook.target_url.href,
-                api_version: expectedWebhook.api_version,
-                name: `ActivityPub ${expectedWebhook.event} Webhook`,
-                secret: secret,
-                integration_id: integration.id,
-                created_at: this.knex.raw('current_timestamp')
-            };
+        // Lock the integration's row so concurrent runs can't both replace the webhooks
+        await this.knex.transaction(async (trx) => {
+            await trx('integrations').where('id', '=', integration.id).forUpdate().first('id');
+            const isInCorrectState = await this.checkWebhookState(expectedWebhooks, integration, trx);
+            if (isInCorrectState) {
+                this.logging.info(`ActivityPub webhooks in correct state`);
+                return;
+            }
+            this.logging.info(`ActivityPub webhooks in incorrect state, deleting all of them and starting fresh`);
+            await trx.del().from('webhooks').where('integration_id', '=', integration.id);
+            const webhooksToInsert = expectedWebhooks.map((expectedWebhook) => {
+                return {
+                    id: new bson_objectid_1.default().toHexString(),
+                    event: expectedWebhook.event,
+                    target_url: expectedWebhook.target_url.href,
+                    api_version: expectedWebhook.api_version,
+                    name: `ActivityPub ${expectedWebhook.event} Webhook`,
+                    secret,
+                    integration_id: integration.id,
+                    created_at: trx.raw('current_timestamp'),
+                };
+            });
+            await trx.insert(webhooksToInsert).into('webhooks');
         });
-        await this.knex
-            .insert(webhooksToInsert)
-            .into('webhooks');
     }
     async disableSite() {
         try {
             const token = await this.getOwnerUserToken();
-            await (0, node_fetch_1.default)(new URL('.ghost/activitypub/v1/site/', this.siteUrl), {
+            await fetch(new URL('.ghost/activitypub/v1/site/', this.siteUrl), {
                 method: 'DELETE',
                 headers: {
-                    Authorization: `Bearer ${token}`
-                }
+                    Authorization: `Bearer ${token}`,
+                },
             });
         }
         catch (err) {
@@ -169,7 +178,7 @@ class ActivityPubService {
             .join('roles', 'roles.id', 'roles_users.role_id')
             .where('roles.name', 'Owner')
             .first();
-        return await this.identityTokenService.getTokenForUser(ownerUser.email, 'Owner');
+        return await this.identityTokenService.getTokenForUser(ownerUser.email, 'Owner', 'activitypub');
     }
 }
 exports.ActivityPubService = ActivityPubService;

@@ -1,16 +1,26 @@
+"use strict";
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.GhostServer = void 0;
 // # Ghost Server
 // Handles the creation of an HTTP Server for Ghost
-const debug = require('@tryghost/debug')('server');
-const errors = require('@tryghost/errors');
-const tpl = require('@tryghost/tpl');
-const logging = require('@tryghost/logging');
-const metrics = require('@tryghost/metrics');
-const notify = require('./notify');
-const moment = require('moment');
-const stoppable = require('stoppable');
-
+const debug_1 = __importDefault(require("@tryghost/debug"));
+const errors_1 = __importDefault(require("@tryghost/errors"));
+const tpl_1 = __importDefault(require("@tryghost/tpl"));
+const logging_1 = __importDefault(require("@tryghost/logging"));
+const metrics_1 = __importDefault(require("@tryghost/metrics"));
+// @ts-expect-error This module lacks type definitions.
+const notify_1 = __importDefault(require("./notify"));
+const errify_1 = require("../shared/errify");
+const flush_1 = require("../shared/flush");
+const moment_1 = __importDefault(require("moment"));
+const stoppable_1 = __importDefault(require("stoppable"));
+const node_util_1 = require("node:util");
+const node_assert_1 = __importDefault(require("node:assert"));
+const debug = (0, debug_1.default)('server');
 const messages = {
-    cantTouchThis: 'Can\'t touch this',
     ghostIsRunning: 'Ghost is running...',
     yourBlogIsAvailableOn: 'Your site is now available on {url}',
     ctrlCToShutDown: 'Ctrl+C to shut down',
@@ -24,42 +34,33 @@ const messages = {
     addressInUse: {
         error: '(EADDRINUSE) Cannot start Ghost.',
         context: 'Port {port} is already in use by another program.',
-        help: 'Is another Ghost instance already running?'
+        help: 'Is another Ghost instance already running?',
     },
     otherError: {
         error: '(Code: {errorNumber})',
         context: 'There was an error starting your server.',
-        help: 'Please use the error code above to search for a solution.'
-    }
+        help: 'Please use the error code above to search for a solution.',
+    },
 };
-
 /**
  * ## GhostServer
  */
 class GhostServer {
-    /**
-     *
-     * @param {Object}  options
-     * @param {string}  options.url
-     * @param {string}  options.env development|production|testing
-     * @param {Object}  options.serverConfig
-     * @param {string}  options.serverConfig.host
-     * @param {number}  options.serverConfig.port
-     * @param {number}  options.serverConfig.shutdownTimeout
-     * @param {boolean} options.serverConfig.testmode
-     */
-    constructor({url, env, serverConfig}) {
+    url;
+    env;
+    serverConfig;
+    rootApp = null;
+    httpServer = null;
+    isShuttingDown = false;
+    /** Tasks that should run before the server exits. */
+    cleanupTasks = [];
+    /** Tasks that should run at the very start of shutdown. */
+    preStopTasks = [];
+    constructor({ url, env, serverConfig, }) {
         this.url = url;
         this.env = env;
         this.serverConfig = serverConfig;
-
-        this.rootApp = null;
-        this.httpServer = null;
-
-        // Tasks that should be run before the server exits
-        this.cleanupTasks = [];
     }
-
     /**
      * ## Public API methods
      *
@@ -67,71 +68,55 @@ class GhostServer {
      * Starts the ghost server listening on the configured port.
      * Requires an express app to be passed in
      *
-     * @param  {import('express').Application} rootApp - Required express app instance.
-     * @return {Promise} Resolves once Ghost has started
+     * @param rootApp Required express app instance.
+     * @return Resolves once Ghost has started
      */
     start(rootApp) {
         debug('Starting...');
         this.rootApp = rootApp;
-
-        const {host, port, testmode, shutdownTimeout} = this.serverConfig;
-        const self = this;
-
-        return new Promise(function (resolve, reject) {
-            self.httpServer = rootApp.listen(
-                port,
-                host
-            );
-
-            self.httpServer.on('error', function (error) {
+        const { host, port, shutdownTimeout } = this.serverConfig;
+        return new Promise((resolve, reject) => {
+            const httpServer = rootApp.listen(port, host);
+            httpServer.on('error', (error) => {
                 let ghostError;
-
-                if (error.code === 'EADDRINUSE') {
-                    ghostError = new errors.InternalServerError({
-                        message: tpl(messages.addressInUse.error),
-                        context: tpl(messages.addressInUse.context, {port}),
-                        help: tpl(messages.addressInUse.help)
-                    });
-                } else {
-                    ghostError = new errors.InternalServerError({
-                        message: tpl(messages.otherError.error, {errorNumber: error.errno}),
-                        context: tpl(messages.otherError.context),
-                        help: tpl(messages.otherError.help)
+                if ('code' in error && error.code === 'EADDRINUSE') {
+                    ghostError = new errors_1.default.InternalServerError({
+                        message: (0, tpl_1.default)(messages.addressInUse.error),
+                        context: (0, tpl_1.default)(messages.addressInUse.context, { port }),
+                        help: (0, tpl_1.default)(messages.addressInUse.help),
                     });
                 }
-
+                else {
+                    ghostError = new errors_1.default.InternalServerError({
+                        message: (0, tpl_1.default)(messages.otherError.error, {
+                            errorNumber: 'errno' in error ? error.errno : 'unknown',
+                        }),
+                        context: (0, tpl_1.default)(messages.otherError.context),
+                        help: (0, tpl_1.default)(messages.otherError.help),
+                    });
+                }
                 debug('Notifying server started (error)');
-                return notify.notifyServerStarted()
-                    .finally(() => {
-                        reject(ghostError);
-                    });
+                return notify_1.default.notifyServerStarted().finally(() => {
+                    reject(ghostError);
+                });
             });
-
-            self.httpServer.on('listening', function () {
+            httpServer.on('listening', () => {
                 debug('...Started');
-                self._logStartMessages();
-
-                // Debug logs output in testmode only
-                if (testmode) {
-                    self._startTestMode();
-                }
-
+                this._logStartMessages();
                 debug('Notifying server ready (success)');
-                return notify.notifyServerStarted()
-                    .finally(() => {
-                        resolve(self);
-                    });
+                return notify_1.default.notifyServerStarted().finally(() => {
+                    resolve(this);
+                });
             });
-
-            stoppable(self.httpServer, shutdownTimeout);
-
+            this.httpServer = (0, stoppable_1.default)(httpServer, shutdownTimeout);
             // ensure that Ghost exits correctly on Ctrl+C and SIGTERM
             process
-                .removeAllListeners('SIGINT').on('SIGINT', () => self.shutdown())
-                .removeAllListeners('SIGTERM').on('SIGTERM', () => self.shutdown());
+                .removeAllListeners('SIGINT')
+                .on('SIGINT', () => this.shutdown())
+                .removeAllListeners('SIGTERM')
+                .on('SIGTERM', () => this.shutdown());
         });
     }
-
     /**
      * ### Shutdown
      * Stops the server, handles cleanup and exits the process = a full shutdown
@@ -143,68 +128,71 @@ class GhostServer {
         if (this.isShuttingDown) {
             return;
         }
-
         try {
             this.isShuttingDown = true;
-            logging.warn(tpl(messages.ghostIsShuttingDown));
+            logging_1.default.warn((0, tpl_1.default)(messages.ghostIsShuttingDown));
             await this.stop();
-            setTimeout(() => {
-                process.exit(code);
-            }, 100);
-        } catch (error) {
-            logging.error(error);
-            setTimeout(() => {
-                process.exit(1);
-            }, 100);
+            await (0, flush_1.flushLogsAndMetrics)();
+            process.exit(code);
+        }
+        catch (error) {
+            logging_1.default.error(error);
+            await (0, flush_1.flushLogsAndMetrics)();
+            process.exit(1);
         }
     }
-
     /**
      * ### Stop
      * Stops the server & handles cleanup, but does not exit the process
      * Used in tests for quick start/stop actions
      * Called by shutdown to handle server stop and cleanup before exiting
-     * @returns {Promise<any>} Resolves once Ghost has stopped
+     * @returns Resolves once Ghost has stopped
      */
     async stop() {
         try {
+            // Signal "stop taking new work" before the HTTP server drain, so background
+            // workers aren't still claiming tasks during it
+            this._preStop();
             // If we never fully started, there's nothing to stop
             if (this.httpServer && this.httpServer.listening) {
                 // Time how long it takes to close all in-flight requests
                 const startTime = Date.now();
-
                 // We stop the server first so that no new long running requests or processes can be started
                 await this._stopServer();
-
                 const shutdownDuration = Date.now() - startTime;
                 if (shutdownDuration > 15000) {
-                    metrics.metric('long-shutdown', shutdownDuration);
+                    metrics_1.default.metric('long-shutdown', shutdownDuration);
                 }
             }
             // Do all of the cleanup tasks
             await this._cleanup();
-        } finally {
+        }
+        finally {
             // Wrap up
             this.httpServer = null;
             this._logStopMessages();
         }
     }
-
-    /**
-     * ### Hammertime
-     * To be called after `stop`
-     */
-    async hammertime() {
-        logging.info(tpl(messages.cantTouchThis));
-    }
-
     /**
      * Add a task that should be called on shutdown
      */
-    registerCleanupTask(task) {
-        this.cleanupTasks.push(task);
+    registerCleanupTask(task, label) {
+        this.cleanupTasks.push({
+            task,
+            label: label || `cleanup task #${this.cleanupTasks.length + 1}`,
+        });
     }
-
+    /**
+     * Add a task that runs at the very start of shutdown, before the HTTP server drain.
+     * Synchronous on purpose: this is the shutdown critical path, so it's for cheap "stop
+     * claiming new work" signals only. Draining belongs in a cleanup task.
+     */
+    registerPreStopTask(task, label) {
+        this.preStopTasks.push({
+            task,
+            label: label || `pre-stop task #${this.preStopTasks.length + 1}`,
+        });
+    }
     /**
      * ### Stop Server
      * Does the work of stopping the server using stoppable
@@ -216,67 +204,102 @@ class GhostServer {
      * If server.shutdownTimeout is reached, requests are terminated in-flight
      */
     async _stopServer() {
-        const util = require('util');
-        return util.promisify(this.httpServer.stop)();
+        const { httpServer } = this;
+        (0, node_assert_1.default)(httpServer, 'httpServer must be set before stopping server');
+        const startTime = Date.now();
+        try {
+            return await (0, node_util_1.promisify)(httpServer.stop.bind(httpServer))();
+        }
+        finally {
+            logging_1.default.info(`Shutdown: stopped HTTP server in ${Date.now() - startTime}ms`);
+        }
     }
-
-    async _cleanup() {
-        // Wait for all cleanup tasks to finish
-        return Promise.all(this.cleanupTasks.map(task => task()));
-    }
-
     /**
-     * Internal Method for TestMode.
+     * Best-effort: a throwing task must not skip the ones after it, nor the drain and
+     * cleanup that follow.
      */
-    _startTestMode() {
-        // Output how many connections are open every 5 seconds
-        const connectionInterval = setInterval(() => this.httpServer.getConnections(
-            (err, connections) => logging.warn(`${connections} connections currently open`)
-        ), 5000);
-
-        // Output a notice when the server closes
-        this.httpServer.on('close', function () {
-            clearInterval(connectionInterval);
-            logging.warn('Server has fully closed');
-        });
+    _preStop() {
+        for (const { task, label } of this.preStopTasks) {
+            try {
+                task();
+            }
+            catch (error) {
+                logging_1.default.error(new errors_1.default.InternalServerError({
+                    err: (0, errify_1.errify)(error),
+                    message: `Shutdown: ${label} failed`,
+                }));
+            }
+        }
     }
-
+    /**
+     * Runs cleanup tasks concurrently, timing each so a slow one is identifiable.
+     * Every task runs to completion regardless of its siblings: a rejection escaping the
+     * map would exit the process mid-drain and orphan email batches in `submitting`.
+     */
+    async _cleanup() {
+        const failed = [];
+        await Promise.all(this.cleanupTasks.map(async ({ task, label }) => {
+            const startTime = Date.now();
+            try {
+                await task();
+            }
+            catch (error) {
+                failed.push(label);
+                logging_1.default.error(new errors_1.default.InternalServerError({
+                    err: (0, errify_1.errify)(error),
+                    message: `Shutdown: ${label} failed`,
+                }));
+            }
+            finally {
+                logging_1.default.info(`Shutdown: ${label} finished in ${Date.now() - startTime}ms`);
+            }
+        }));
+        // Surface a non-zero exit, but only once every task has settled
+        if (failed.length > 0) {
+            throw new errors_1.default.InternalServerError({
+                message: `Shutdown: ${failed.length} cleanup task(s) failed: ${failed.join(', ')}`,
+            });
+        }
+    }
     /**
      * Log Start Messages
      */
     _logStartMessages() {
-        logging.info(tpl(messages.ghostIsRunningIn, {env: this.env}));
-
+        logging_1.default.info((0, tpl_1.default)(messages.ghostIsRunningIn, { env: this.env }));
         if (this.env === 'production') {
-            logging.info(tpl(messages.yourBlogIsAvailableOn, {url: this.url}));
-        } else {
-            logging.info(tpl(messages.listeningOn, {
-                host: this.serverConfig.host,
-                port: this.serverConfig.port
-            }));
-            logging.info(tpl(messages.urlConfiguredAs, {url: this.url}));
+            logging_1.default.info((0, tpl_1.default)(messages.yourBlogIsAvailableOn, { url: this.url }));
         }
-
-        logging.info(tpl(messages.ctrlCToShutDown));
+        else {
+            logging_1.default.info((0, tpl_1.default)(messages.listeningOn, {
+                host: this.serverConfig.host,
+                port: this.serverConfig.port,
+            }));
+            logging_1.default.info((0, tpl_1.default)(messages.urlConfiguredAs, { url: this.url }));
+        }
+        logging_1.default.info((0, tpl_1.default)(messages.ctrlCToShutDown));
     }
-
     /**
      * Log Stop Messages
      */
     _logStopMessages() {
-        logging.warn(tpl(messages.ghostHasShutdown));
-
+        logging_1.default.warn((0, tpl_1.default)(messages.ghostHasShutdown));
         // Extra clear message for production mode
         if (this.env === 'production') {
-            logging.warn(tpl(messages.yourBlogIsNowOffline));
+            logging_1.default.warn((0, tpl_1.default)(messages.yourBlogIsNowOffline));
         }
-
         // Always output uptime
-        logging.warn(
-            tpl(messages.ghostWasRunningFor),
-            moment.duration(process.uptime(), 'seconds').humanize()
-        );
+        logging_1.default.warn((0, tpl_1.default)(messages.ghostWasRunningFor), moment_1.default.duration(process.uptime(), 'seconds').humanize());
+    }
+    /**
+     * Test-only utilty.
+     */
+    __testOnlyAddress() {
+        const { httpServer } = this;
+        const address = httpServer?.address();
+        if (address && typeof address === 'object') {
+            return address;
+        }
+        return null;
     }
 }
-
-module.exports = GhostServer;
+exports.GhostServer = GhostServer;

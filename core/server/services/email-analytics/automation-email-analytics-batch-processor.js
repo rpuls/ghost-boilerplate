@@ -1,7 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.AutomationEmailAnalyticsBatchProcessor = void 0;
-const mailgun_message_id_1 = require("../automations/mailgun-message-id");
+const mailgun_message_id_1 = require("../../lib/mailgun/mailgun-message-id");
 const event_processing_result_1 = require("./event-processing-result");
 const getMailgunMessageIds = (events) => {
     const result = new Set();
@@ -10,9 +10,9 @@ const getMailgunMessageIds = (events) => {
     }
     return result;
 };
-const getAutomatedEmailRecipients = async (automationsApi, mailgunMessageIds) => (mailgunMessageIds.size
+const getAutomatedEmailRecipients = async (automationsApi, mailgunMessageIds) => mailgunMessageIds.size
     ? await automationsApi.getAutomatedEmailRecipientsByMailgunIds(Array.from(mailgunMessageIds))
-    : []);
+    : [];
 const getAutomatedEmailRecipientsByMessageId = (automatedEmailRecipients) => {
     const result = new Map();
     for (const automatedEmailRecipient of automatedEmailRecipients) {
@@ -22,7 +22,7 @@ const getAutomatedEmailRecipientsByMessageId = (automatedEmailRecipients) => {
 };
 const trackEarliest = (map, recipient, field, timestamp) => {
     const events = map.get(recipient.id) ?? {
-        automationActionRevisionId: recipient.automation_action_revision_id
+        automationActionRevisionId: recipient.automation_action_revision_id,
     };
     const existing = events[field];
     if (!existing || timestamp < existing) {

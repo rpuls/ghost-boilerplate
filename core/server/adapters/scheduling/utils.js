@@ -6,12 +6,12 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.getSignedAdminToken = getSignedAdminToken;
 const jsonwebtoken_1 = __importDefault(require("jsonwebtoken"));
 const moment_1 = __importDefault(require("moment"));
-function getSignedAdminToken({ publishedAt, apiUrl, key }) {
+function getSignedAdminToken({ publishedAt, apiUrl, key, }) {
     const opts = {
         keyid: key.id,
         algorithm: 'HS256',
         audience: apiUrl,
-        noTimestamp: true
+        noTimestamp: true,
     };
     // Default token expiry is till 6 hours after scheduled time
     // or if published_at is in past then till 6 hours after blog start

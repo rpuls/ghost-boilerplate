@@ -54,18 +54,31 @@ Do not overwrite user content, database exports, `.env`, or generated
    - Copy every target-artifact file over the repository at the same relative path.
    - Do not mirror/delete the whole repository, because that would remove the
      Railway scripts, Cloudinary adapter, documentation, and other custom files.
+   - Before copying, list target-artifact files that are absent from the current
+     artifact but already tracked in the repository. These collide with
+     boilerplate-owned files. Since 6.82 the artifact ships Ghost's own
+     `README.md`, which must never replace this repository's README. `LICENSE`
+     is Ghost's MIT license in both places and may be taken from the artifact.
 
 6. Reapply the package customization:
 
    - Add `config:create`, `postinstall`, `prestart`, and `start` under the one
      canonical `scripts` object in `package.json`. Some Ghost packages contain an
      empty `scripts` object near the end; do not create a duplicate JSON key.
-   - Add `cloudinary` and `dotenv` to `dependencies`.
+   - Add `cloudinary` and `dotenv` to `dependencies`, in alphabetical position.
+     These two are ours, so bump them to their latest release when upgrading.
    - Update the version shown in `README.md`.
    - Review the Cloudinary adapter against the target `ghost-storage-base`
-     exports and adapter manager. Ghost 6.54 uses
+     exports and adapter manager. Ghost 6.54 and 6.82 use
      `const {StorageBase} = require('ghost-storage-base')`; Ghost 6.47 used the
-     package's default CommonJS export.
+     package's default CommonJS export. Adapters still load from
+     `content/adapters` (since 6.82 the lookup lives in
+     `bootstrap/adapters/adapter-paths.js`).
+   - Check that every package the adapter `require`s is still a direct Ghost
+     dependency: `ghost-storage-base`, `@tryghost/errors`, `@tryghost/debug`.
+     Ghost drops dependencies between minors (6.82 dropped `node-fetch` and
+     `sharp`), so the adapter uses Node built-ins such as global `fetch` where
+     it can.
 
 7. Run the package's pinned pnpm version and regenerate the lockfile:
 
@@ -83,6 +96,22 @@ Do not overwrite user content, database exports, `.env`, or generated
      `StorageBase`, and it exposes `exists`, `save`, `serve`, `delete`, and `read`.
    - Boot Ghost against a disposable database, then confirm `/` and `/ghost/`
      both return HTTP 200.
+   - Test the upgrade path, not only a fresh install: boot the current version
+     from a `git worktree` of `HEAD` on the disposable database, create an
+     owner, upload an image and publish a post, then boot the target version on
+     the same database and confirm migrations run, the owner can log in, and
+     the post and image still resolve. Then reset the database and test a fresh
+     install with the legacy `npm run postinstall && npm run start` command.
+   - Scripted admin logins need `security__staffDeviceVerification=false` in the
+     server's environment (test only). Without it, Ghost 6 returns 201 for the
+     login but the session stays unverified. Send admin API calls with
+     `node:http`; Ghost rejects the session cookie on requests made with Node's
+     built-in `fetch`.
+   - Boot once with a fake `CLOUDINARY_URL` and upload an image. A Cloudinary
+     auth error from `cloudinary-storage/index.js` proves the adapter is loaded
+     and wired; a load error means it is broken.
+   - Ghost writes a pre-migration JSON backup to `content/data/` when it
+     migrates. Delete only the backup and images your test created.
    - Prefer a disposable MySQL 8 instance because Railway production uses MySQL.
      A development SQLite boot is a useful fallback but does not replace the
      final Railway/MySQL staging check.
@@ -100,6 +129,33 @@ Do not overwrite user content, database exports, `.env`, or generated
     `/ghost/` return 200, logs remain on stdout, Cloudinary image upload/read/delete
     works, and an existing site's media/files still resolve. Do not promote to
     `master` until this passes.
+
+## Railway build notes
+
+- Railpack reads `engines.node` but keeps only the major version of the first
+  caret range: `^22.23.5 || ^24.22.3 || ^26.13.1` resolves to the latest Node 22.
+  The compound range therefore needs no pin. Recheck this if upstream reorders
+  the range or drops the caret.
+- pnpm comes from the `packageManager` field through Mise, not Corepack.
+  Confirm the pnpm version in the staging build log.
+
+## Known 6.54 to 6.82 notes
+
+- Node engines became `^22.23.5 || ^24.22.3 || ^26.13.1`; pnpm 11.15.1 became 12.26.0.
+- The package was restructured: new `bootstrap/`, `shared/`, `scripts/` and
+  `patches/` trees; `ghost.js` removed; `MigratorConfig.js` became
+  `MigratorConfig.mjs`; knex 2 became 3 and knex-migrator 5 became 6.
+- `node-fetch`, `sharp` and `image-size` 1.x left the dependency set (image-size
+  is now 2.x). The adapter's unused RetinaJS plugin was removed rather than
+  ported, because nothing in the generated config could enable it.
+- Migrations from 6.54 rebuild member metafield (custom field) tables and log
+  that they discard `members_metafield_bindings` rows to make bindings
+  site-wide. Back up production data before promotion.
+- `patches/juice@11.1.1.patch` fails `git diff --check` with trailing
+  whitespace. It is verbatim from the artifact; leave it.
+- In a local test with `PUBLIC_URL=http://localhost:...`, 6.82 logs a non-fatal
+  `IMAGE_SIZE_URL` error while sizing the default favicon. On staging, confirm it
+  does not appear with a public domain.
 
 ## Known 6.47 to 6.54 notes
 

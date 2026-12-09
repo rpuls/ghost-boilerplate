@@ -1,160 +1,192 @@
-const logging = require('@tryghost/logging');
-
-module.exports = class WebhookController {
-    /**
-     * @param {object} deps
-     * @param {import('./webhook-manager')} deps.webhookManager
-     * @param {import('./services/webhook/checkout-session-event-service')} deps.checkoutSessionEventService
-     * @param {import('./services/webhook/subscription-event-service')} deps.subscriptionEventService
-     * @param {import('./services/webhook/invoice-event-service')} deps.invoiceEventService
-     * @param {import('./services/webhook/charge-refunded-event-service')} deps.chargeRefundedEventService
-     */
+"use strict";
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.WebhookController = void 0;
+const errors_1 = __importDefault(require("@tryghost/errors"));
+const logging_1 = __importDefault(require("@tryghost/logging"));
+const zod_1 = require("zod");
+const first_error_1 = require("../../lib/first-error");
+const failures_1 = require("./failures");
+const outcome_1 = require("./webhook/outcome");
+const webhook_event_1 = require("./webhook/webhook-event");
+/**
+ * Runs the command for the event's kind, and answers Stripe refusing a request the command makes
+ * the same way for every command (see `answeringStripeRefusals`).
+ */
+function run(commands, event) {
+    return (0, outcome_1.answeringStripeRefusals)(() => commands[event.kind](event));
+}
+const WithStatus = zod_1.z.object({ statusCode: zod_1.z.number() });
+/** The error Stripe's client throws when a signature doesn't verify, as `type` names its class. */
+const SignatureVerificationError = zod_1.z.object({
+    type: zod_1.z.literal('StripeSignatureVerificationError'),
+});
+/** The error the webhook manager throws when the site has no webhook secret to verify with. */
+const WebhookSecretMissing = zod_1.z.object({ code: zod_1.z.literal(failures_1.FAILURE_CODES.webhookSecretMissing) });
+/**
+ * The HTTP status the webhook responds with to a refusal when it asks Stripe to send the event
+ * again. Any status other than 2xx makes Stripe retry, and Stripe shows the status to the
+ * publisher in their webhook's list of deliveries, so it describes the refusal.
+ */
+const RETRY_STATUS = {
+    webhook_secret_missing: 401,
+    signature_mismatch: 401,
+    stripe_access_revoked: 401,
+    no_member_for_customer: 404,
+    unusable_customer: 422,
+};
+/**
+ * The HTTP status for what the webhook did with a request: 200 for an event it handled or
+ * ignored, and for a refusal a retry can't get past, so Stripe stops sending it. A refusal that a
+ * later attempt could get past responds with an error status, which makes Stripe retry it (see
+ * `RETRY_STATUS`).
+ */
+function statusOf(outcome) {
+    return outcome.result === 'refused' && outcome.retry ? RETRY_STATUS[outcome.reason] : 200;
+}
+/** The HTTP status for a failed event. Any status other than 2xx makes Stripe retry the event. */
+function statusOfFailure(err) {
+    const parsed = WithStatus.safeParse(err);
+    return (parsed.success && parsed.data.statusCode) || 500;
+}
+/**
+ * Logs a refusal, with the event it refused once Ghost has read it. A refusal fails no span and
+ * logs no exception, so this line is where a site without Ghost(Pro)'s metrics can see one.
+ */
+function logRefusal(refusal, envelope) {
+    logging_1.default.warn({
+        event: { name: 'stripe.webhook.refused' },
+        refusal: { reason: refusal.reason, retry: refusal.retry },
+        ...(envelope ? { stripe_event_type: envelope.type, stripe_event_id: envelope.id } : {}),
+    }, 'Refused a Stripe webhook');
+}
+/**
+ * Ghost's Stripe webhook. It verifies that each request came from Stripe, parses the event into a
+ * webhook event kind, runs the command for that kind, and responds to Stripe with the status for
+ * the outcome the command reports (see `statusOf`). When an error Ghost didn't expect stops it,
+ * the webhook reports the error to Sentry and responds with the error's status, which makes
+ * Stripe retry the event later. The `stripe.webhook` span records each step (see
+ * `StripeTracking.webhook`).
+ */
+class WebhookController {
+    #deps;
+    #commands;
+    #listedCustomers = new Set();
     constructor(deps) {
-        this.checkoutSessionEventService = deps.checkoutSessionEventService;
-        this.subscriptionEventService = deps.subscriptionEventService;
-        this.invoiceEventService = deps.invoiceEventService;
-        this.chargeRefundedEventService = deps.chargeRefundedEventService;
-        this.webhookManager = deps.webhookManager;
-        this.handlers = {
-            'customer.subscription.deleted': this.subscriptionEvent,
-            'customer.subscription.updated': this.subscriptionEvent,
-            'customer.subscription.created': this.subscriptionEvent,
-            'invoice.payment_succeeded': this.invoiceEvent,
-            'checkout.session.completed': this.checkoutSessionEvent,
-            'charge.refunded': this.chargeRefundedEvent
+        this.#deps = deps;
+        this.#commands = {
+            ...deps.commands,
+            ignored: async ({ reason }) => ({ result: 'ignored', reason }),
         };
     }
-
     /**
-     * @param {object} config
-     * @param {string[]} config.webhookCustomerIgnoreList
+     * @param config.webhookCustomerIgnoreList Stripe customers whose subscription updates Ghost
+     *   ignores, set by an operator.
      */
-    configure({webhookCustomerIgnoreList = []}) {
-        this.webhookCustomerIgnoreSet = new Set(
-            webhookCustomerIgnoreList.filter(Boolean)
-        );
+    configure({ webhookCustomerIgnoreList = [] }) {
+        this.#listedCustomers = new Set(webhookCustomerIgnoreList.filter(Boolean));
     }
-
-    /**
-     * @param {import('stripe').Stripe.Event} event
-     * @returns {string | null}
-     */
-    getEventCustomerId(event) {
-        const customer = event?.data?.object?.customer;
-        if (typeof customer === 'string') {
-            return customer;
-        }
-
-        if (customer && typeof customer.id === 'string') {
-            return customer.id;
-        }
-
-        return null;
-    }
-
-    /**
-     * @param {import('stripe').Stripe.Event} event
-     * @returns {boolean}
-     */
-    shouldIgnoreEvent(event, customerId) {
-        if (event.type !== 'customer.subscription.updated') {
-            return false;
-        }
-
-        return typeof customerId === 'string' && this.webhookCustomerIgnoreSet?.has(customerId) === true;
-    }
-
-    /**
-     * Handles a Stripe webhook event.
-     * - Parses the webhook event
-     * - Delegates the event to the appropriate handler
-     * - Returns a 200 response to Stripe to confirm receipt of the event, or an error response if the event is not handled or if an error occurs
-     * @param {import('express').Request} req
-     * @param {import('express').Response} res
-     * @returns {Promise<void>}
-     */
     async handle(req, res) {
-        if (!req.body || !req.headers['stripe-signature']) {
+        const signature = req.headers['stripe-signature'];
+        if (!req.body || typeof signature !== 'string' || !signature) {
             res.writeHead(400);
-            return res.end();
-        }
-        let event;
-        try {
-            event = this.webhookManager.parseWebhook(req.body, req.headers['stripe-signature']);
-        } catch (err) {
-            logging.error(err);
-            res.writeHead(401);
-            return res.end();
-        }
-
-        const customerId = this.getEventCustomerId(event);
-        if (this.shouldIgnoreEvent(event, customerId)) {
-            logging.info(`Ignoring webhook ${event.type} for customer ${customerId} based on stripeWebhookCustomerIgnoreList config.`);
-
-            res.writeHead(200);
-            return res.end();
-        }
-
-        logging.info(`Handling webhook ${event.type}`);
-
-        try {
-            await this.handleEvent(event);
-            res.writeHead(200);
             res.end();
-        } catch (err) {
-            logging.error(`Error handling webhook ${event.type}`, err);
-            res.writeHead(err.statusCode || 500);
-            res.end();
-        }
-    }
-
-    /**
-     * Accepts a webhook's event payload and delegates it to the appropriate handler based on the event type
-     * @private
-     * @param {import('stripe').Stripe.Event} event
-     * @returns {Promise<void>}
-     */
-    async handleEvent(event) {
-        if (!this.handlers[event.type]) {
             return;
         }
-
-        await this.handlers[event.type].call(this, event.data.object);
+        try {
+            const outcome = await this.#deps.tracking.webhook(async (attempt) => {
+                const verification = await this.#verify(req.body, signature);
+                if ('refused' in verification) {
+                    logRefusal(verification.refused);
+                    return verification.refused;
+                }
+                const { verified } = verification;
+                const envelope = (0, webhook_event_1.readEnvelope)(verified);
+                attempt.receiving(envelope);
+                // Before the event is parsed into its kind, so a mismatch is still logged when it's the
+                // reason the event doesn't parse.
+                this.#checkApiVersion(envelope, attempt);
+                const event = (0, webhook_event_1.toWebhookEvent)(envelope.type, verified, {
+                    siteUuid: this.#deps.siteUuid(),
+                    listedCustomers: this.#listedCustomers,
+                });
+                attempt.matching(event.kind);
+                logging_1.default.info({
+                    event: { name: 'stripe.webhook.received' },
+                    stripe_event_type: envelope.type,
+                    stripe_event_id: envelope.id,
+                }, 'Handling a Stripe webhook');
+                if (event.kind === 'ignored' && event.reason === 'listed_customer') {
+                    logging_1.default.info({
+                        event: { name: 'stripe.webhook.ignored' },
+                        stripe_event_type: envelope.type,
+                        customer_id: event.customerId,
+                    }, 'Ignored a Stripe webhook for a customer on stripeWebhookCustomerIgnoreList');
+                }
+                const handled = await run(this.#commands, event);
+                if (handled.result === 'refused') {
+                    logRefusal(handled, envelope);
+                }
+                return handled;
+            });
+            res.writeHead(statusOf(outcome));
+            res.end();
+        }
+        catch (thrown) {
+            // The span has already recorded the failure and logged the error. The webhook reports its
+            // refusals as outcomes, so only an error Ghost didn't expect gets here, and every one is
+            // passed to Sentry. It's passed on and answered as the error Ghost reads from what was
+            // thrown (see `firstError`).
+            const err = (0, first_error_1.firstError)(thrown);
+            this.#deps.sentry.captureException(err, { tags: (0, failures_1.classifyFailure)(err) });
+            res.writeHead(statusOfFailure(err));
+            res.end();
+        }
     }
-
     /**
-     * Delegates any `customer.subscription.*` events to the `subscriptionEventService`
-     * @param {import('stripe').Stripe.Subscription} subscription
-     * @private
+     * Returns the event in `body` once its signature verifies with the site's webhook secret, or
+     * the webhook's refusal of a request it can't verify because of the site's setup. Stripe is
+     * asked to send the event again, as it can succeed once the site's secret is put right.
      */
-    async subscriptionEvent(subscription) {
-        await this.subscriptionEventService.handleSubscriptionEvent(subscription);
+    async #verify(body, signature) {
+        try {
+            return { verified: await this.#deps.webhookManager.parseWebhook(body, signature) };
+        }
+        catch (err) {
+            const refused = (reason) => ({
+                refused: { result: 'refused', reason, owner: 'site', retry: true },
+            });
+            if (WebhookSecretMissing.safeParse(err).success) {
+                return refused('webhook_secret_missing');
+            }
+            if (SignatureVerificationError.safeParse(err).success) {
+                return refused('signature_mismatch');
+            }
+            // Anything else that stops the check, such as Ghost clearing its Stripe client while
+            // disconnecting, is Ghost's.
+            throw new errors_1.default.UnauthorizedError({
+                ...(err instanceof Error ? { err } : {}),
+                message: "Ghost couldn't check the webhook's signature.",
+            });
+        }
     }
-
     /**
-     * Delegates any `invoice.*` events to the `invoiceEventService`
-     * @param {import('stripe').Stripe.Invoice} invoice
-     * @private
+     * Stripe formats each event for the API version of the endpoint it was sent to. A different
+     * version means the event didn't come through the endpoint Ghost registered, so fields may not be
+     * where Ghost expects them.
      */
-    async invoiceEvent(invoice) {
-        await this.invoiceEventService.handleInvoiceEvent(invoice);
+    #checkApiVersion(envelope, attempt) {
+        if (envelope.api_version !== this.#deps.apiVersion) {
+            attempt.atUnexpectedApiVersion(envelope.api_version);
+            logging_1.default.error({
+                event: { name: 'stripe.webhook.api_version_mismatch' },
+                stripe_event_type: envelope.type,
+                api_version: envelope.api_version,
+                expected_api_version: this.#deps.apiVersion,
+            }, 'Stripe sent a webhook rendered at a different API version than Ghost expects');
+        }
     }
-
-    /**
-     * Delegates any `checkout.session.*` events to the `checkoutSessionEventService`
-     * @param {import('stripe').Stripe.Checkout.Session} session
-     * @private
-     */
-    async checkoutSessionEvent(session) {
-        await this.checkoutSessionEventService.handleEvent(session);
-    }
-
-    /**
-     * Delegates `charge.refunded` events to the `chargeRefundedEventService`
-     * @param {import('stripe').Stripe.Charge} charge
-     * @private
-     */
-    async chargeRefundedEvent(charge) {
-        await this.chargeRefundedEventService.handleEvent(charge);
-    }
-};
+}
+exports.WebhookController = WebhookController;

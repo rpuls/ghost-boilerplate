@@ -19,14 +19,14 @@ class RecommendationMetadataService {
                 maxRedirects: 10,
                 followRedirect: true,
                 timeout: {
-                    request: 15000
+                    request: 15000,
                 },
                 retry: {
                     // Only retry on network issues, or specific HTTP status codes
-                    limit: 3
+                    limit: 3,
                 },
                 ...options,
-                ...(timeout ? { timeout } : {})
+                ...(timeout ? { timeout } : {}),
             });
             if (response.statusCode >= 200 && response.statusCode < 300) {
                 try {
@@ -63,7 +63,10 @@ class RecommendationMetadataService {
             // Try root relative URL
             ghostSiteData = await this.#fetchJSON(new URL('members/api/site', url.origin), options);
         }
-        if (ghostSiteData && typeof ghostSiteData === 'object' && ghostSiteData.site && typeof ghostSiteData.site === 'object') {
+        if (ghostSiteData &&
+            typeof ghostSiteData === 'object' &&
+            ghostSiteData.site &&
+            typeof ghostSiteData.site === 'object') {
             // Check if the Ghost site returns allow_external_signup, otherwise it is an old Ghost version that returns unreliable data
             if (typeof ghostSiteData.site.allow_external_signup === 'boolean') {
                 return {
@@ -71,7 +74,7 @@ class RecommendationMetadataService {
                     excerpt: ghostSiteData.site.description || null,
                     featuredImage: this.#castUrl(ghostSiteData.site.cover_image),
                     favicon: this.#castUrl(ghostSiteData.site.icon || ghostSiteData.site.logo),
-                    oneClickSubscribe: !!ghostSiteData.site.allow_external_signup
+                    oneClickSubscribe: !!ghostSiteData.site.allow_external_signup,
                 };
             }
         }
@@ -82,7 +85,7 @@ class RecommendationMetadataService {
             excerpt: oembed?.metadata?.description || null,
             featuredImage: this.#castUrl(oembed?.metadata?.thumbnail),
             favicon: this.#castUrl(oembed?.metadata?.icon),
-            oneClickSubscribe: false
+            oneClickSubscribe: false,
         };
     }
 }

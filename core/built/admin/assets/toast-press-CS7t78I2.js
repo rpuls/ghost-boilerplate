@@ -1,0 +1,2 @@
+(function(){try{var e=typeof globalThis<`u`?globalThis:typeof window<`u`?window:typeof global<`u`?global:typeof self<`u`?self:{},t=new e.Error().stack;t&&(e._sentryDebugIds=e._sentryDebugIds||{},e._sentryDebugIds[t]=`5b6d4045-2a40-4f40-ace1-dad333bc3311`,e._sentryDebugIdIdentifier=`sentry-dbid-5b6d4045-2a40-4f40-ace1-dad333bc3311`)}catch{}})();var e=(e,t)=>{let{target:n}=e;n&&`closest`in n&&n.closest(`[data-sonner-toaster]`)&&e.preventDefault(),t?.(e)};export{e as t};
+//# debugId=5b6d4045-2a40-4f40-ace1-dad333bc3311

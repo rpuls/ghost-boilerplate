@@ -1,52 +1,48 @@
-const _ = require('lodash');
+"use strict";
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.rssController = rssController;
+const lodash_1 = __importDefault(require("lodash"));
+const node_url_1 = __importDefault(require("node:url"));
 const debug = require('@tryghost/debug')('services:routing:controllers:rss');
-const url = require('url');
 const security = require('@tryghost/security');
 const settingsCache = require('../../../../shared/settings-cache');
 const rssService = require('../../rss');
 const renderer = require('../../rendering');
 const dataService = require('../../data');
-
-// @TODO: is this really correct? Should we be using meta data title?
+/**
+ * Generates the title for the RSS feed based on author, tag, or publication settings.
+ */
 function getTitle(relatedData) {
-    relatedData = relatedData || {};
-    let titleStart = _.get(relatedData, 'author[0].name') || _.get(relatedData, 'tag[0].name') || '';
-
+    const data = relatedData || {};
+    let titleStart = data.author?.[0]?.name || data.tag?.[0]?.name || '';
     titleStart += titleStart ? ' - ' : '';
     return titleStart + settingsCache.get('title');
 }
-
 /**
- * @description RSS controller.
- *
- * @TODO: The collection controller does almost the same. Merge!
- * @param {Object} req
- * @param {Object} res
- * @param {Function} next
+ * RSS routing controller.
+ * Fetches posts/meta data and delegates rendering to `rssService`.
  */
-module.exports = function rssController(req, res, next) {
+function rssController(req, res, next) {
     debug('rssController');
-
     const pathOptions = {
         page: 1, // required for fetchData
-        slug: req.params.slug ? security.string.safe(req.params.slug) : undefined
+        slug: req.params.slug ? security.string.safe(req.params.slug) : undefined,
     };
-
     // CASE: Ghost is using an rss cache - normalize the URL for use as a key
-    // @TODO: This belongs to the rss service O_o
-    const baseUrl = url.parse(req.originalUrl).pathname;
-
-    dataService.fetchData(pathOptions, res.routerOptions, res.locals)
+    const baseUrl = node_url_1.default.parse(req.originalUrl).pathname;
+    return dataService
+        .fetchData(pathOptions, res.routerOptions, res.locals)
         .then(function formatResult(result) {
-            const response = _.pick(result, ['posts', 'meta']);
-
-            response.title = getTitle(result.data);
-            response.description = settingsCache.get('description');
-
-            return response;
-        })
+        const response = lodash_1.default.pick(result, ['posts', 'meta']);
+        response.title = getTitle(result.data);
+        response.description = settingsCache.get('description');
+        return response;
+    })
         .then(function (data) {
-            return rssService.render(res, baseUrl, data);
-        })
+        return rssService.render(res, baseUrl, data);
+    })
         .catch(renderer.handleError(next));
-};
+}

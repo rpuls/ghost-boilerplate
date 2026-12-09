@@ -8,18 +8,9 @@ class DonationPaymentEvent {
     memberId;
     amount;
     currency;
+    stripeCheckoutSessionId;
     donationMessage;
-    attributionId;
-    attributionUrl;
-    attributionType;
-    referrerSource;
-    referrerMedium;
-    referrerUrl;
-    utmSource;
-    utmMedium;
-    utmCampaign;
-    utmTerm;
-    utmContent;
+    attribution;
     constructor(data, timestamp) {
         this.timestamp = timestamp;
         this.name = data.name;
@@ -27,18 +18,9 @@ class DonationPaymentEvent {
         this.memberId = data.memberId;
         this.amount = data.amount;
         this.currency = data.currency;
+        this.stripeCheckoutSessionId = data.stripeCheckoutSessionId;
         this.donationMessage = data.donationMessage;
-        this.attributionId = data.attributionId;
-        this.attributionUrl = data.attributionUrl;
-        this.attributionType = data.attributionType;
-        this.referrerSource = data.referrerSource;
-        this.referrerMedium = data.referrerMedium;
-        this.referrerUrl = data.referrerUrl;
-        this.utmSource = data.utmSource;
-        this.utmMedium = data.utmMedium;
-        this.utmCampaign = data.utmCampaign;
-        this.utmTerm = data.utmTerm;
-        this.utmContent = data.utmContent;
+        this.attribution = data.attribution;
     }
     static create(data, timestamp) {
         return new DonationPaymentEvent(data, timestamp ?? new Date());

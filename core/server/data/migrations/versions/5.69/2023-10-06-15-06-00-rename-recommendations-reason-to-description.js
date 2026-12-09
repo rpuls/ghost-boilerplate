@@ -1,3 +1,4 @@
-const {createRenameColumnMigration} = require('../../utils');
-
-module.exports = createRenameColumnMigration('recommendations', 'reason', 'description');
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+const utils_1 = require("../../utils");
+exports.default = (0, utils_1.createRenameColumnMigration)('recommendations', 'reason', 'description');

@@ -4,159 +4,191 @@
 // but that's not the problem the index.js max - line eslint "proxy" rule is there to solve.
 
 module.exports = {
-    get all() {
-        return require('./all');
-    },
+  get all() {
+    return require('./all');
+  },
 
-    get default() {
-        return require('./default');
-    },
+  get default() {
+    return require('./default');
+  },
 
-    get comments() {
-        return require('./comments');
-    },
+  get comments() {
+    return require('./comments');
+  },
 
-    get member_commenting() {
-        return require('./member-commenting');
-    },
+  get member_commenting() {
+    return require('./member-commenting');
+  },
 
-    get authentication() {
-        return require('./authentication');
-    },
+  get members_account() {
+    return require('./members-account');
+  },
 
-    get db() {
-        return require('./db');
-    },
+  get authentication() {
+    return require('./authentication');
+  },
 
-    get explore() {
-        return require('./explore');
-    },
+  get db() {
+    return require('./db');
+  },
 
-    get pages() {
-        return require('./pages');
-    },
+  get exports() {
+    return require('./exports');
+  },
 
-    get gift_links() {
-        return require('./gift-links');
-    },
+  get pages() {
+    return require('./pages');
+  },
 
-    get redirects() {
-        return require('./redirects');
-    },
+  get gift_links() {
+    return require('./gift-links');
+  },
 
-    get roles() {
-        return require('./roles');
-    },
+  get app_installations() {
+    return require('./app-installations');
+  },
 
-    get slugs() {
-        return require('./slugs');
-    },
+  get app_sessions() {
+    return require('./app-sessions');
+  },
 
-    get schedules() {
-        return require('./schedules');
-    },
+  get app_tokens() {
+    return require('./app-tokens');
+  },
 
-    get posts() {
-        return require('./posts');
-    },
+  get segments() {
+    return require('./segments');
+  },
 
-    get settings() {
-        return require('./settings');
-    },
+  get redirects() {
+    return require('./redirects');
+  },
 
-    get notifications() {
-        return require('./notifications');
-    },
+  get roles() {
+    return require('./roles');
+  },
 
-    get mail() {
-        return require('./mail');
-    },
+  get slugs() {
+    return require('./slugs');
+  },
 
-    get members() {
-        return require('./members');
-    },
+  get schedules() {
+    return require('./schedules');
+  },
 
-    get members_custom_fields() {
-        return require('./member-custom-fields');
-    },
+  get posts() {
+    return require('./posts');
+  },
 
-    get tiers() {
-        return require('./tiers');
-    },
+  get settings() {
+    return require('./settings');
+  },
 
-    get images() {
-        return require('./images');
-    },
+  get notifications() {
+    return require('./notifications');
+  },
 
-    get media() {
-        return require('./media');
-    },
+  get mail() {
+    return require('./mail');
+  },
 
-    get files() {
-        return require('./files');
-    },
+  get members() {
+    return require('./members');
+  },
 
-    get users() {
-        return require('./users');
-    },
+  get members_metafields() {
+    return require('./member-metafields');
+  },
 
-    get previews() {
-        return require('./previews');
-    },
+  get tiers() {
+    return require('./tiers');
+  },
 
-    get email_post() {
-        return require('./email-posts');
-    },
+  get checkout_config() {
+    return require('./stripe-checkout-config');
+  },
 
-    get emails() {
-        return require('./emails');
-    },
+  get checkout_preview() {
+    return require('./stripe-checkout-preview');
+  },
 
-    get oembed() {
-        return require('./oembed');
-    },
+  get checkout_branding() {
+    return require('./stripe-checkout-branding');
+  },
 
-    get config() {
-        return require('./config');
-    },
+  get images() {
+    return require('./images');
+  },
 
-    get themes() {
-        return require('./themes');
-    },
+  get media() {
+    return require('./media');
+  },
 
-    get site() {
-        return require('./site');
-    },
+  get files() {
+    return require('./files');
+  },
 
-    get custom_theme_settings() {
-        return require('./custom-theme-settings');
-    },
+  get users() {
+    return require('./users');
+  },
 
-    get slack() {
-        return require('./slack');
-    },
+  get previews() {
+    return require('./previews');
+  },
 
-    get session() {
-        return require('./session');
-    },
+  get email_post() {
+    return require('./email-posts');
+  },
 
-    get members_stripe_connect() {
-        return require('./members-stripe-connect');
-    },
+  get emails() {
+    return require('./emails');
+  },
 
-    get links() {
-        return require('./links');
-    },
+  get oembed() {
+    return require('./oembed');
+  },
 
-    get search_index() {
-        return require('./search-index');
-    },
+  get config() {
+    return require('./config');
+  },
 
-    get tinybird() {
-        return require('./tinybird');
-    },
+  get themes() {
+    return require('./themes');
+  },
 
-    get featurebase() {
-        return require('./featurebase');
-    }
+  get site() {
+    return require('./site');
+  },
+
+  get custom_theme_settings() {
+    return require('./custom-theme-settings');
+  },
+
+  get slack() {
+    return require('./slack');
+  },
+
+  get session() {
+    return require('./session');
+  },
+
+  get members_stripe_connect() {
+    return require('./members-stripe-connect');
+  },
+
+  get links() {
+    return require('./links');
+  },
+
+  get search_index() {
+    return require('./search-index');
+  },
+
+  get tinybird() {
+    return require('./tinybird');
+  },
+
+  get featurebase() {
+    return require('./featurebase');
+  },
 };
