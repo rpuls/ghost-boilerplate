@@ -1,0 +1,2 @@
+(function(){try{var e=typeof globalThis<`u`?globalThis:typeof window<`u`?window:typeof global<`u`?global:typeof self<`u`?self:{},t=new e.Error().stack;t&&(e._sentryDebugIds=e._sentryDebugIds||{},e._sentryDebugIds[t]=`ff59f628-a8c3-4625-86a2-b0950420e2ad`,e._sentryDebugIdIdentifier=`sentry-dbid-ff59f628-a8c3-4625-86a2-b0950420e2ad`)}catch{}})();import{i as e}from"./hooks-Cc71pssy.js";var t=`FeedbackResponseType`,n=e({dataType:t,path:e=>`/feedback/${e}/`});export{n,t};
+//# debugId=ff59f628-a8c3-4625-86a2-b0950420e2ad

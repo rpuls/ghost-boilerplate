@@ -1,45 +1,54 @@
 const debug = require('@tryghost/debug')('web:endpoints:admin:app');
-const boolParser = require('express-query-boolean');
-const bodyParser = require('body-parser');
 const errorHandler = require('@tryghost/mw-error-handler');
 
-const versionMatch = require('../../middleware/version-match');
+const { checkVersionMatch } = require('../../middleware/check-version-match');
+const { parseQueryBooleans } = require('../../middleware/parse-query-booleans');
 const shared = require('../../../shared');
+const auth = require('../../../../auth');
 const express = require('../../../../../shared/express');
 const sentry = require('../../../../../shared/sentry');
 const routes = require('./routes');
+const { gateAppRequests } = require('./gate-app-requests');
 
 /**
  * @returns {import('express').Application}
  */
 module.exports = function setupApiApp() {
-    debug('Admin API setup start');
-    const apiApp = express('admin api');
+  debug('Admin API setup start');
+  const apiApp = express('admin api');
 
-    // API middleware
+  // API middleware
 
-    // Body parsing
-    apiApp.use(bodyParser.json({limit: '50mb'}));
-    apiApp.use(bodyParser.urlencoded({extended: true, limit: '50mb'}));
+  // Admin API shouldn't be cached
+  apiApp.use(shared.middleware.cacheControl('private'));
 
-    // Query parsing
-    apiApp.use(boolParser());
+  // Ahead of Better Auth and every route, so an app reaches only the routes listed for apps
+  apiApp.use(gateAppRequests);
 
-    // Check version matches for API requests, depends on res.locals.safeVersion being set
-    // Therefore must come after themeHandler.ghostLocals, for now
-    apiApp.use(versionMatch);
+  // Before body parsing: Better Auth's routes read the body with their own limit
+  if (auth.isBetterAuth) {
+    const { betterAuthRouter } = require('./better-auth');
+    const { getBetterAuth } = require('../../../../../composition/better-auth');
+    apiApp.use(betterAuthRouter(getBetterAuth()));
+  }
 
-    // Admin API shouldn't be cached
-    apiApp.use(shared.middleware.cacheControl('private'));
+  // Bodies are parsed per route, after authentication (see middleware.js)
 
-    // Routing
-    apiApp.use(routes());
+  // Query parsing
+  apiApp.use(parseQueryBooleans);
 
-    // API error handling
-    apiApp.use(errorHandler.resourceNotFound);
-    apiApp.use(errorHandler.handleJSONResponse(sentry));
+  // Check version matches for API requests, depends on res.locals.safeVersion being set
+  // Therefore must come after themeHandler.ghostLocals, for now
+  apiApp.use(checkVersionMatch);
 
-    debug('Admin API setup end');
+  // Routing
+  apiApp.use(routes());
 
-    return apiApp;
+  // API error handling
+  apiApp.use(errorHandler.resourceNotFound);
+  apiApp.use(errorHandler.handleJSONResponse(sentry));
+
+  debug('Admin API setup end');
+
+  return apiApp;
 };

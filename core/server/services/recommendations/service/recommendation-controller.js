@@ -8,7 +8,7 @@ const errors_1 = __importDefault(require("@tryghost/errors"));
 const unsafe_data_1 = require("./unsafe-data");
 const RecommendationIncludesMap = {
     'count.clicks': 'clickCount',
-    'count.subscribers': 'subscriberCount'
+    'count.subscribers': 'subscriberCount',
 };
 const RecommendationOrderMap = {
     title: 'title',
@@ -18,7 +18,7 @@ const RecommendationOrderMap = {
     created_at: 'createdAt',
     updated_at: 'updatedAt',
     'count.clicks': 'clickCount',
-    'count.subscribers': 'subscriberCount'
+    'count.subscribers': 'subscriberCount',
 };
 class RecommendationController {
     service;
@@ -42,7 +42,7 @@ class RecommendationController {
             description: recommendation.optionalKey('description')?.nullable.string ?? null,
             excerpt: recommendation.optionalKey('excerpt')?.nullable.string ?? null,
             featuredImage: recommendation.optionalKey('featured_image')?.nullable.url ?? null,
-            favicon: recommendation.optionalKey('favicon')?.nullable.url ?? null
+            favicon: recommendation.optionalKey('favicon')?.nullable.url ?? null,
         };
         return this.#serialize([await this.service.addRecommendation(plain)]);
     }
@@ -70,7 +70,7 @@ class RecommendationController {
             description: recommendation.optionalKey('description')?.nullable.string,
             excerpt: recommendation.optionalKey('excerpt')?.nullable.string,
             featuredImage: recommendation.optionalKey('featured_image')?.nullable.url,
-            favicon: recommendation.optionalKey('favicon')?.nullable.url
+            favicon: recommendation.optionalKey('favicon')?.nullable.url,
         };
         return this.#serialize([await this.service.editRecommendation(id, plain)]);
     }
@@ -85,23 +85,27 @@ class RecommendationController {
             return [
                 {
                     field: 'createdAt',
-                    direction: 'desc'
-                }
+                    direction: 'desc',
+                },
             ];
         }
         const parts = str.split(',');
         const order = [];
         for (const [index, part] of parts.entries()) {
             const trimmed = part.trim();
-            const fieldData = new unsafe_data_1.UnsafeData(trimmed.split(' ')[0].trim(), { field: ['order', index.toString(), 'field'] });
-            const directionData = new unsafe_data_1.UnsafeData(trimmed.split(' ')[1]?.trim() ?? 'desc', { field: ['order', index.toString(), 'direction'] });
+            const fieldData = new unsafe_data_1.UnsafeData(trimmed.split(' ')[0].trim(), {
+                field: ['order', index.toString(), 'field'],
+            });
+            const directionData = new unsafe_data_1.UnsafeData(trimmed.split(' ')[1]?.trim() ?? 'desc', {
+                field: ['order', index.toString(), 'direction'],
+            });
             const validatedField = fieldData.enum(Object.keys(RecommendationOrderMap));
             const direction = directionData.enum(['asc', 'desc']);
             // Convert 'count.' and camelCase to snake_case
             const field = RecommendationOrderMap[validatedField];
             order.push({
                 field,
-                direction
+                direction,
             });
         }
         return order;
@@ -113,13 +117,19 @@ class RecommendationController {
         const include = options.optionalKey('withRelated')?.array.map((item) => {
             return RecommendationIncludesMap[item.enum(Object.keys(RecommendationIncludesMap))];
         }) ?? [];
-        const filter = options.optionalKey('filter')?.string;
+        const filter = frame.options.filter;
         const orderOption = options.optionalKey('order')?.string;
         const order = this.#stringToOrder(orderOption);
         const count = await this.service.countRecommendations({});
-        const recommendations = (await this.service.listRecommendations({ page, limit, filter, include, order }));
+        const recommendations = await this.service.listRecommendations({
+            page,
+            limit,
+            filter,
+            include,
+            order,
+        });
         return this.#serialize(recommendations, {
-            pagination: this.#serializePagination({ page, limit, count })
+            pagination: this.#serializePagination({ page, limit, count }),
         });
     }
     async trackClicked(frame) {
@@ -128,7 +138,7 @@ class RecommendationController {
         const id = options.key('id').string;
         await this.service.trackClicked({
             id,
-            memberId: member?.id
+            memberId: member?.id,
         });
     }
     async trackSubscribed(frame) {
@@ -137,7 +147,7 @@ class RecommendationController {
         const id = options.key('id').string;
         await this.service.trackSubscribed({
             id,
-            memberId: member.id
+            memberId: member.id,
         });
     }
     #authMember(frame) {
@@ -146,11 +156,11 @@ class RecommendationController {
         if (!memberId) {
             // This is an internal server error because authentication should happen outside this service.
             throw new errors_1.default.UnauthorizedError({
-                message: 'Member not found'
+                message: 'Member not found',
             });
         }
         return {
-            id: memberId
+            id: memberId,
         };
     }
     #optionalAuthMember(frame) {
@@ -182,14 +192,16 @@ class RecommendationController {
                     one_click_subscribe: entity.oneClickSubscribe ?? null,
                     created_at: entity.createdAt?.toISOString() ?? null,
                     updated_at: entity.updatedAt?.toISOString() ?? null,
-                    count: entity.clickCount !== undefined || entity.subscriberCount !== undefined ? {
-                        clicks: entity.clickCount,
-                        subscribers: entity.subscriberCount
-                    } : undefined
+                    count: entity.clickCount !== undefined || entity.subscriberCount !== undefined
+                        ? {
+                            clicks: entity.clickCount,
+                            subscribers: entity.subscriberCount,
+                        }
+                        : undefined,
                 };
                 return d;
             }),
-            meta
+            meta,
         };
     }
     #serializePagination({ page, limit, count }) {
@@ -200,7 +212,7 @@ class RecommendationController {
             total: count,
             pages,
             prev: page > 1 ? page - 1 : null,
-            next: page < pages ? page + 1 : null
+            next: page < pages ? page + 1 : null,
         };
     }
 }

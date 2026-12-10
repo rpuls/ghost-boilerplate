@@ -34,8 +34,8 @@ const entrySchema = zod_1.z.union([
     zod_1.z.boolean(),
     zod_1.z.object({
         value: zod_1.z.boolean(),
-        percent: zod_1.z.number().optional()
-    })
+        percent: zod_1.z.number().optional(),
+    }),
 ]);
 /**
  * Resolve a sparse remote manifest into a flat `{flag: boolean}` override map for one

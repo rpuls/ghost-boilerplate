@@ -1,7 +1,8 @@
-const {createAddColumnMigration} = require('../../utils');
-
-module.exports = createAddColumnMigration('users', 'gift_subscription_purchase_notification', {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+const utils_1 = require("../../utils");
+exports.default = (0, utils_1.createAddColumnMigration)('users', 'gift_subscription_purchase_notification', {
     type: 'boolean',
     nullable: false,
-    defaultTo: true
+    defaultTo: true,
 });

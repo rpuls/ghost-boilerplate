@@ -5,13 +5,12 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.RecommendationService = void 0;
 const errors_1 = __importDefault(require("@tryghost/errors"));
-const logging_1 = __importDefault(require("@tryghost/logging"));
 const tpl_1 = __importDefault(require("@tryghost/tpl"));
 const click_event_1 = require("./click-event");
 const recommendation_1 = require("./recommendation");
 const subscribe_event_1 = require("./subscribe-event");
 const messages = {
-    notFound: 'Recommendation with id {id} not found'
+    notFound: 'Recommendation with id {id} not found',
 };
 class RecommendationService {
     repository;
@@ -21,8 +20,10 @@ class RecommendationService {
     mentionSendingService;
     recommendationEnablerService;
     recommendationMetadataService;
+    logging;
     constructor(deps) {
         this.repository = deps.repository;
+        this.logging = deps.logging;
         this.wellknownService = deps.wellknownService;
         this.mentionSendingService = deps.mentionSendingService;
         this.recommendationEnablerService = deps.recommendationEnablerService;
@@ -31,8 +32,6 @@ class RecommendationService {
         this.recommendationMetadataService = deps.recommendationMetadataService;
     }
     async init() {
-        const recommendations = await this.#listRecommendations();
-        await this.updateWellknown(recommendations);
         // Do a slow update of all the recommendation metadata (keeping logo up to date, one-click-subscribe, etc.)
         // We better move this to a job in the future
         if (this.recommendationEnablerService.getSetting() !== 'true') {
@@ -44,26 +43,27 @@ class RecommendationService {
                     await this.updateAllRecommendationsMetadata();
                 }
                 catch (e) {
-                    logging_1.default.error('[Recommendations] Failed to update all recommendations metadata on boot', e);
+                    this.logging.error('[Recommendations] Failed to update all recommendations metadata on boot', e);
                 }
             }, 2 * 60 * 1000 + Math.random() * 5 * 60 * 1000);
         }
     }
     async updateAllRecommendationsMetadata() {
         const recommendations = await this.#listRecommendations();
-        logging_1.default.info('[Recommendations] Updating recommendations metadata');
+        this.logging.info('[Recommendations] Updating recommendations metadata');
         for (const recommendation of recommendations) {
             try {
                 await this._updateRecommendationMetadata(recommendation);
                 await this.repository.save(recommendation);
             }
             catch (e) {
-                logging_1.default.error('[Recommendations] Failed to save updated metadata for recommendation ' + recommendation.url.toString(), e);
+                this.logging.error('[Recommendations] Failed to save updated metadata for recommendation ' +
+                    recommendation.url.toString(), e);
             }
         }
     }
-    async updateWellknown(recommendations) {
-        await this.wellknownService.set(recommendations);
+    async getWellknownRecommendations() {
+        return this.wellknownService.format(await this.#listRecommendations());
     }
     async updateRecommendationsEnabledSetting(recommendations) {
         const expectedSetting = (recommendations.length > 0).toString();
@@ -74,20 +74,20 @@ class RecommendationService {
         await this.recommendationEnablerService.setSetting(expectedSetting);
     }
     sendMentionToRecommendation(recommendation) {
-        this.mentionSendingService.sendAll({
+        this.mentionSendingService
+            .sendAll({
             url: this.wellknownService.getURL(),
-            links: [
-                recommendation.url
-            ]
-        }).catch((err) => {
-            logging_1.default.error('Failed to send mention to recommendation', err);
+            links: [recommendation.url],
+        })
+            .catch((err) => {
+            this.logging.error('Failed to send mention to recommendation', err);
         });
     }
     async readRecommendation(id) {
         const recommendation = await this.repository.getById(id);
         if (!recommendation) {
             throw new errors_1.default.NotFoundError({
-                message: (0, tpl_1.default)(messages.notFound, { id })
+                message: (0, tpl_1.default)(messages.notFound, { id }),
             });
         }
         return recommendation.plain;
@@ -98,12 +98,11 @@ class RecommendationService {
         const existing = await this.repository.getByUrl(recommendation.url);
         if (existing) {
             throw new errors_1.default.ValidationError({
-                message: 'A recommendation with this URL already exists.'
+                message: 'A recommendation with this URL already exists.',
             });
         }
         await this.repository.save(recommendation);
         const recommendations = await this.#listRecommendations();
-        await this.updateWellknown(recommendations);
         await this.updateRecommendationsEnabledSetting(recommendations);
         // Only send an update for the mentioned URL
         this.sendMentionToRecommendation(recommendation);
@@ -122,23 +121,23 @@ class RecommendationService {
             metadata = await this.recommendationMetadataService.fetch(url);
         }
         catch (e) {
-            logging_1.default.error('[Recommendations] Failed to fetch metadata for url ' + url, e);
+            this.logging.error('[Recommendations] Failed to fetch metadata for url ' + url, e);
             return {
-                url: url,
+                url,
                 title: undefined,
                 excerpt: undefined,
                 featuredImage: undefined,
                 favicon: undefined,
-                oneClickSubscribe: false
+                oneClickSubscribe: false,
             };
         }
         return {
-            url: url,
+            url,
             title: metadata.title ?? undefined,
             excerpt: metadata.excerpt ?? undefined,
             featuredImage: metadata.featuredImage ?? undefined,
             favicon: metadata.favicon ?? undefined,
-            oneClickSubscribe: !!metadata.oneClickSubscribe
+            oneClickSubscribe: !!metadata.oneClickSubscribe,
         };
     }
     async _updateRecommendationMetadata(recommendation) {
@@ -152,11 +151,12 @@ class RecommendationService {
                 excerpt: metadata.excerpt ?? undefined,
                 featuredImage: metadata.featuredImage ?? undefined,
                 favicon: metadata.favicon ?? undefined,
-                oneClickSubscribe: !!metadata.oneClickSubscribe
+                oneClickSubscribe: !!metadata.oneClickSubscribe,
             });
         }
         catch (e) {
-            logging_1.default.error('[Recommendations] Failed to update metadata for recommendation ' + recommendation.url.toString(), e);
+            this.logging.error('[Recommendations] Failed to update metadata for recommendation ' +
+                recommendation.url.toString(), e);
         }
     }
     async editRecommendation(id, recommendationEdit) {
@@ -164,14 +164,12 @@ class RecommendationService {
         const existing = await this.repository.getById(id);
         if (!existing) {
             throw new errors_1.default.NotFoundError({
-                message: (0, tpl_1.default)(messages.notFound, { id })
+                message: (0, tpl_1.default)(messages.notFound, { id }),
             });
         }
         existing.edit(recommendationEdit);
         await this._updateRecommendationMetadata(existing);
         await this.repository.save(existing);
-        const recommendations = await this.#listRecommendations();
-        await this.updateWellknown(recommendations);
         this.sendMentionToRecommendation(existing);
         return existing.plain;
     }
@@ -179,13 +177,12 @@ class RecommendationService {
         const existing = await this.repository.getById(id);
         if (!existing) {
             throw new errors_1.default.NotFoundError({
-                message: (0, tpl_1.default)(messages.notFound, { id })
+                message: (0, tpl_1.default)(messages.notFound, { id }),
             });
         }
         existing.delete();
         await this.repository.save(existing);
         const recommendations = await this.#listRecommendations();
-        await this.updateWellknown(recommendations);
         await this.updateRecommendationsEnabledSetting(recommendations);
         // Send a mention (because it was deleted, according to the webmentions spec)
         this.sendMentionToRecommendation(existing);
@@ -196,23 +193,27 @@ class RecommendationService {
     async #listRecommendations(options = { page: 1, limit: 'all' }) {
         if (options.limit === 'all') {
             return await this.repository.getAll({
-                ...options
+                ...options,
             });
         }
         return await this.repository.getPage({
             ...options,
             page: options.page || 1,
-            limit: options.limit || 15
+            limit: options.limit || 15,
         });
     }
     async listRecommendations(options = { page: 1, limit: 'all', include: [] }) {
         const list = await this.#listRecommendations(options);
-        return list.map(e => e.plain);
+        return list.map((e) => e.plain);
     }
     async countRecommendations({ filter }) {
         return await this.repository.getCount({ filter });
     }
     async trackClicked({ id, memberId }) {
+        // Ensure the recommendation exists before inserting a click event. Otherwise a
+        // non-existent id reaches a foreign-key constraint and surfaces the raw SQL in the
+        // error context to an unauthenticated caller. readRecommendation throws NotFoundError.
+        await this.readRecommendation(id);
         const clickEvent = click_event_1.ClickEvent.create({ recommendationId: id, memberId });
         await this.clickEventRepository.save(clickEvent);
     }

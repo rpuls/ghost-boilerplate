@@ -1,0 +1,2 @@
+(function(){try{var e=typeof globalThis<`u`?globalThis:typeof window<`u`?window:typeof global<`u`?global:typeof self<`u`?self:{},t=new e.Error().stack;t&&(e._sentryDebugIds=e._sentryDebugIds||{},e._sentryDebugIds[t]=`f18bd81c-09ab-4a46-84e6-fbe952206987`,e._sentryDebugIdIdentifier=`sentry-dbid-f18bd81c-09ab-4a46-84e6-fbe952206987`)}catch{}})();import{i as e}from"./react-DFHZ-wBR.js";import{n as t,t as n}from"./onboarding-yAPyt6o2.js";var r=e({default:()=>n,useOnboardingStatus:()=>t});export{r as t};
+//# debugId=f18bd81c-09ab-4a46-84e6-fbe952206987

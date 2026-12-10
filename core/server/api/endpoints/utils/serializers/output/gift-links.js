@@ -12,5 +12,5 @@ module.exports = {
     create: serializeGiftLinks,
     removeAll(data, _apiConfig, frame) {
         frame.response = serializers_1.toRevokeAllResponse.parse(data);
-    }
+    },
 };

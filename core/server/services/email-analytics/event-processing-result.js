@@ -11,11 +11,18 @@ class EventProcessingResult {
     complained = 0;
     unhandled = 0;
     unprocessable = 0;
+    // Newly populated newsletter recipient timestamps, excluding repeated events.
+    storedDelivered = 0;
+    storedOpened = 0;
+    storedPermanentFailed = 0;
     // processing failures are counted separately in addition to event type counts
     processingFailures = 0;
-    // ids seen whilst processing ready for passing to stats aggregator
+    // ids seen whilst processing ready for passing to stats aggregator.
+    // Only write these through merge() and reset() so they stay in step with the sets below.
     emailIds = [];
     memberIds = [];
+    #emailIdSet = new Set();
+    #memberIdSet = new Set();
     constructor(result = {}) {
         this.merge(result);
     }
@@ -28,19 +35,14 @@ class EventProcessingResult {
         this.complained = 0;
         this.unhandled = 0;
         this.unprocessable = 0;
+        this.storedDelivered = 0;
+        this.storedOpened = 0;
+        this.storedPermanentFailed = 0;
         this.processingFailures = 0;
         this.emailIds = [];
         this.memberIds = [];
-    }
-    get totalEvents() {
-        return this.delivered
-            + this.opened
-            + this.temporaryFailed
-            + this.permanentFailed
-            + this.unsubscribed
-            + this.complained
-            + this.unhandled
-            + this.unprocessable;
+        this.#emailIdSet.clear();
+        this.#memberIdSet.clear();
     }
     merge(other = {}) {
         this.delivered += other.delivered || 0;
@@ -51,10 +53,21 @@ class EventProcessingResult {
         this.complained += other.complained || 0;
         this.unhandled += other.unhandled || 0;
         this.unprocessable += other.unprocessable || 0;
+        this.storedDelivered += other.storedDelivered || 0;
+        this.storedOpened += other.storedOpened || 0;
+        this.storedPermanentFailed += other.storedPermanentFailed || 0;
         this.processingFailures += other.processingFailures || 0;
-        // TODO: come up with a cleaner way to merge these without churning through Array and Set
-        this.emailIds = Array.from(new Set([...this.emailIds, ...(other.emailIds || [])])).filter(Boolean);
-        this.memberIds = Array.from(new Set([...this.memberIds, ...(other.memberIds || [])])).filter(Boolean);
+        EventProcessingResult.#collect(this.#emailIdSet, this.emailIds, other.emailIds);
+        EventProcessingResult.#collect(this.#memberIdSet, this.memberIds, other.memberIds);
+    }
+    // Only visit incoming IDs; rebuilding the accumulated arrays per event is quadratic.
+    static #collect(seen, ordered, ids) {
+        for (const id of ids ?? []) {
+            if (id && !seen.has(id)) {
+                seen.add(id);
+                ordered.push(id);
+            }
+        }
     }
 }
 exports.EventProcessingResult = EventProcessingResult;

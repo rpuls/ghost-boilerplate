@@ -1,19 +1,19 @@
-const logging = require('@tryghost/logging');
-const {createTransactionalMigration} = require('../../utils');
-
-module.exports = createTransactionalMigration(
-    async function up(knex) {
-        logging.info('Updating setting: "pintura" to "true"');
-        await knex('settings')
-            .where({
-                key: 'pintura'
-            })
-            .update({
-                value: 'true'
-            });
-    },
-
-    async function down() {
-        // no-op: this is a one way migration to set the default value for pintura integration
-    }
-);
+"use strict";
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
+Object.defineProperty(exports, "__esModule", { value: true });
+const logging_1 = __importDefault(require("@tryghost/logging"));
+const utils_1 = require("../../utils");
+exports.default = (0, utils_1.createTransactionalMigration)(async function up(knex) {
+    logging_1.default.info('Updating setting: "pintura" to "true"');
+    await knex('settings')
+        .where({
+        key: 'pintura',
+    })
+        .update({
+        value: 'true',
+    });
+}, async function down() {
+    // no-op: this is a one way migration to set the default value for pintura integration
+});

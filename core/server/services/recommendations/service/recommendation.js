@@ -48,17 +48,17 @@ class Recommendation {
     static validate(properties) {
         if (properties.title.length === 0) {
             throw new errors_1.default.ValidationError({
-                message: 'Title must not be empty'
+                message: 'Title must not be empty',
             });
         }
         if (properties.title.length > 2000) {
             throw new errors_1.default.ValidationError({
-                message: 'Title must be less than 2000 characters'
+                message: 'Title must be less than 2000 characters',
             });
         }
         if (properties.description && properties.description.length > 200) {
             throw new errors_1.default.ValidationError({
-                message: 'Description must be less than 200 characters'
+                message: 'Description must be less than 200 characters',
             });
         }
     }
@@ -89,7 +89,7 @@ class Recommendation {
             createdAt: data.createdAt ?? new Date(),
             updatedAt: data.updatedAt ?? null,
             clickCount: data.clickCount,
-            subscriberCount: data.subscriberCount
+            subscriberCount: data.subscriberCount,
         };
         this.validate(d);
         const recommendation = new Recommendation(d);
@@ -109,7 +109,7 @@ class Recommendation {
             createdAt: this.createdAt,
             updatedAt: this.updatedAt,
             clickCount: this.clickCount,
-            subscriberCount: this.subscriberCount
+            subscriberCount: this.subscriberCount,
         };
     }
     /**
@@ -120,7 +120,9 @@ class Recommendation {
         const newProperties = this.plain;
         let didChange = false;
         for (const key of Object.keys(properties)) {
-            if (Object.prototype.hasOwnProperty.call(properties, key) && properties[key] !== undefined && properties[key] !== newProperties[key]) {
+            if (Object.hasOwn(properties, key) &&
+                properties[key] !== undefined &&
+                properties[key] !== newProperties[key]) {
                 newProperties[key] = properties[key];
                 didChange = true;
             }

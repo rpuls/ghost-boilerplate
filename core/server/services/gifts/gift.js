@@ -1,11 +1,22 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.Gift = void 0;
+const luxon_1 = require("luxon");
 const constants_1 = require("./constants");
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+function calculateGiftExpiration(anchor, timeZone) {
+    return luxon_1.DateTime.fromJSDate(anchor, { zone: timeZone })
+        .plus({ days: constants_1.GIFT_EXPIRY_DAYS })
+        .endOf('day')
+        .toJSDate();
+}
 class Gift {
     token;
     buyerEmail;
     buyerMemberId;
+    buyerName;
+    recipientName;
+    personalMessage;
     redeemerMemberId;
     tierId;
     cadence;
@@ -14,6 +25,7 @@ class Gift {
     amount;
     stripeCheckoutSessionId;
     stripePaymentIntentId;
+    checkoutStartedAt;
     consumesAt;
     expiresAt;
     status;
@@ -27,6 +39,9 @@ class Gift {
         this.token = data.token;
         this.buyerEmail = data.buyerEmail;
         this.buyerMemberId = data.buyerMemberId;
+        this.buyerName = data.buyerName ?? null;
+        this.recipientName = data.recipientName ?? null;
+        this.personalMessage = data.personalMessage ?? null;
         this.redeemerMemberId = data.redeemerMemberId;
         this.tierId = data.tierId;
         this.cadence = data.cadence;
@@ -35,32 +50,55 @@ class Gift {
         this.amount = data.amount;
         this.stripeCheckoutSessionId = data.stripeCheckoutSessionId;
         this.stripePaymentIntentId = data.stripePaymentIntentId;
+        this.checkoutStartedAt = data.checkoutStartedAt ?? null;
         this.consumesAt = data.consumesAt;
+        this.purchasedAt = data.purchasedAt;
         this.expiresAt = data.expiresAt;
         this.status = data.status;
-        this.purchasedAt = data.purchasedAt;
         this.redeemedAt = data.redeemedAt;
         this.consumedAt = data.consumedAt;
         this.expiredAt = data.expiredAt;
         this.refundedAt = data.refundedAt;
-        this.consumesSoonReminderSentAt = data.consumesSoonReminderSentAt;
+        this.consumesSoonReminderSentAt = data.consumesSoonReminderSentAt ?? null;
     }
-    static fromPurchase(data) {
-        const now = new Date();
-        const expiresAt = new Date(now);
-        expiresAt.setDate(expiresAt.getDate() + constants_1.GIFT_EXPIRY_DAYS);
+    static fromCheckout(data) {
+        const { expiryAnchor, expiryTimeZone, ...giftData } = data;
         return new Gift({
-            ...data,
+            ...giftData,
             redeemerMemberId: null,
+            stripeCheckoutSessionId: null,
+            stripePaymentIntentId: null,
+            checkoutStartedAt: new Date(),
             consumesAt: null,
-            expiresAt,
-            status: 'purchased',
-            purchasedAt: now,
+            expiresAt: expiryAnchor ? calculateGiftExpiration(expiryAnchor, expiryTimeZone) : null,
+            status: 'payment_pending',
+            purchasedAt: null,
             redeemedAt: null,
             consumedAt: null,
             expiredAt: null,
             refundedAt: null,
-            consumesSoonReminderSentAt: null
+            consumesSoonReminderSentAt: null,
+        });
+    }
+    completePurchase(data) {
+        if (this.status !== 'payment_pending') {
+            return null;
+        }
+        const { expiryTimeZone, ...purchaseData } = data;
+        return new Gift({
+            ...this,
+            ...purchaseData,
+            expiresAt: this.expiresAt ?? calculateGiftExpiration(data.purchasedAt, expiryTimeZone),
+            status: 'purchased',
+        });
+    }
+    bindCheckoutSession(checkoutSessionId) {
+        if (this.status !== 'payment_pending' || this.stripeCheckoutSessionId !== null) {
+            return null;
+        }
+        return new Gift({
+            ...this,
+            stripeCheckoutSessionId: checkoutSessionId,
         });
     }
     isRedeemed() {
@@ -75,18 +113,27 @@ class Gift {
     isConsumed() {
         return this.consumedAt !== null;
     }
-    checkRedeemable(memberStatus) {
+    // Gifts are only marked expired when the cleanup job next runs, so callers
+    // that must not act on a lapsed gift compare against the deadline itself.
+    // Matches the job's own `expires_at:<now` boundary.
+    isPastClaimDeadline(now = new Date()) {
+        return this.expiresAt !== null && now > this.expiresAt;
+    }
+    checkRedeemable(memberStatus, now = new Date()) {
+        if (this.status === 'payment_pending') {
+            return { redeemable: false, reason: 'payment-pending' };
+        }
         if (this.isRedeemed()) {
             return { redeemable: false, reason: 'redeemed' };
         }
         if (this.isConsumed()) {
             return { redeemable: false, reason: 'consumed' };
         }
-        if (this.isExpired()) {
-            return { redeemable: false, reason: 'expired' };
-        }
         if (this.isRefunded()) {
             return { redeemable: false, reason: 'refunded' };
+        }
+        if (this.isExpired() || this.isPastClaimDeadline(now)) {
+            return { redeemable: false, reason: 'expired' };
         }
         if (memberStatus && memberStatus !== 'free') {
             return { redeemable: false, reason: 'paid-member' };
@@ -106,7 +153,7 @@ class Gift {
             redeemerMemberId: memberId,
             redeemedAt,
             consumesAt,
-            status: 'redeemed'
+            status: 'redeemed',
         });
     }
     checkReassignable() {
@@ -133,7 +180,7 @@ class Gift {
     reassignRedeemer(newMemberId) {
         return new Gift({
             ...this,
-            redeemerMemberId: newMemberId
+            redeemerMemberId: newMemberId,
         });
     }
     refund() {
@@ -143,7 +190,7 @@ class Gift {
         return new Gift({
             ...this,
             status: 'refunded',
-            refundedAt: new Date()
+            refundedAt: new Date(),
         });
     }
     consume() {
@@ -153,7 +200,7 @@ class Gift {
         return new Gift({
             ...this,
             status: 'consumed',
-            consumedAt: new Date()
+            consumedAt: new Date(),
         });
     }
     expire() {
@@ -163,8 +210,15 @@ class Gift {
         return new Gift({
             ...this,
             status: 'expired',
-            expiredAt: new Date()
+            expiredAt: new Date(),
         });
+    }
+    /** Returns the reminder time, or null when the gift has no consumption date. */
+    reminderDueAt() {
+        if (!this.consumesAt) {
+            return null;
+        }
+        return new Date(this.consumesAt.getTime() - constants_1.GIFT_REMINDER_LEAD_DAYS * MS_PER_DAY);
     }
     remind() {
         if (this.consumesSoonReminderSentAt !== null) {
@@ -172,7 +226,7 @@ class Gift {
         }
         return new Gift({
             ...this,
-            consumesSoonReminderSentAt: new Date()
+            consumesSoonReminderSentAt: new Date(),
         });
     }
 }

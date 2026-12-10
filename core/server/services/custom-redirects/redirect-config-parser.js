@@ -45,7 +45,7 @@ const messages = {
     jsonInvalid: 'JSON input must be an array of redirect objects.',
     yamlParse: 'Could not parse YAML: {context}.',
     yamlInvalid: 'YAML input is invalid. Check the contents of your YAML file.',
-    redirectsHelp: 'https://ghost.org/docs/themes/routing/#redirects'
+    redirectsHelp: 'https://docs.ghost.org/themes/routing/#redirects',
 };
 const parseJson = (content) => {
     let parsed;
@@ -54,13 +54,13 @@ const parseJson = (content) => {
     }
     catch (err) {
         throw new errors.BadRequestError({
-            message: (0, tpl_1.default)(messages.jsonParse, { context: err.message })
+            message: (0, tpl_1.default)(messages.jsonParse, { context: err.message }),
         });
     }
     if (!Array.isArray(parsed)) {
         throw new errors.BadRequestError({
             message: (0, tpl_1.default)(messages.jsonInvalid),
-            help: (0, tpl_1.default)(messages.redirectsHelp)
+            help: (0, tpl_1.default)(messages.redirectsHelp),
         });
     }
     return parsed;
@@ -74,7 +74,7 @@ const parseYaml = (content) => {
     }
     catch (err) {
         throw new errors.BadRequestError({
-            message: (0, tpl_1.default)(messages.yamlParse, { context: err.message })
+            message: (0, tpl_1.default)(messages.yamlParse, { context: err.message }),
         });
     }
     // A list, scalar, or empty file would otherwise produce zero redirects
@@ -82,14 +82,14 @@ const parseYaml = (content) => {
     if (!isPlainMapping(configYaml)) {
         throw new errors.BadRequestError({
             message: (0, tpl_1.default)(messages.yamlInvalid),
-            help: (0, tpl_1.default)(messages.redirectsHelp)
+            help: (0, tpl_1.default)(messages.redirectsHelp),
         });
     }
     // Same silent-wipe risk for a mapping with no recognised section.
     if (!Object.hasOwn(configYaml, '301') && !Object.hasOwn(configYaml, '302')) {
         throw new errors.BadRequestError({
             message: (0, tpl_1.default)(messages.yamlInvalid),
-            help: (0, tpl_1.default)(messages.redirectsHelp)
+            help: (0, tpl_1.default)(messages.redirectsHelp),
         });
     }
     const redirects = [];
@@ -102,7 +102,7 @@ const parseYaml = (content) => {
         if (!isPlainMapping(section)) {
             throw new errors.BadRequestError({
                 message: (0, tpl_1.default)(messages.yamlInvalid),
-                help: (0, tpl_1.default)(messages.redirectsHelp)
+                help: (0, tpl_1.default)(messages.redirectsHelp),
             });
         }
         for (const from in section) {
@@ -113,18 +113,20 @@ const parseYaml = (content) => {
             if (typeof to !== 'string') {
                 throw new errors.BadRequestError({
                     message: (0, tpl_1.default)(messages.yamlInvalid),
-                    help: (0, tpl_1.default)(messages.redirectsHelp)
+                    help: (0, tpl_1.default)(messages.redirectsHelp),
                 });
             }
             redirects.push({ from, to, permanent: statusCode === '301' });
         }
     }
-    return redirects;
+    // js-yaml returns `to` as a sliced string that pins the whole source text;
+    // clone to detach it so the source can be GC'd.
+    return structuredClone(redirects);
 };
 exports.parseYaml = parseYaml;
 // Round-trips through parseYaml to []. Avoids a "download → save →
 // re-upload throws on empty body" footgun on fresh installs.
-const EMPTY_DOWNLOAD_TEMPLATE = '# See https://ghost.org/docs/themes/routing/#redirects\n301: {}\n302: {}\n';
+const EMPTY_DOWNLOAD_TEMPLATE = '# See https://docs.ghost.org/themes/routing/#redirects\n301: {}\n302: {}\n';
 const serializeToYaml = (redirects) => {
     const permanent = [];
     const temporary = [];

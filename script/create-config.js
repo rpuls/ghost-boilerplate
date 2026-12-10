@@ -6,7 +6,7 @@ const dotenv = require('dotenv');
 
 const envPath = path.join(__dirname, '..', '.env');
 if (fs.existsSync(envPath)) {
-  dotenv.config({path: envPath});
+  dotenv.config({path: envPath, quiet: true});
 }
 
 const configPath = path.join(__dirname, '..', 'config.production.json');
@@ -36,7 +36,7 @@ function buildConfig() {
   const config = {
     url: getEnv('PUBLIC_URL', 'http://localhost:2368'),
     server: {
-      host: '0.0.0.0',
+      host: getEnv('HOST', '::'),
       port: Number(getEnv('PORT', '2368'))
     },
     database: {

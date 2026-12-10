@@ -48,26 +48,32 @@ const messages = {
     missingBucket: 'S3RedirectsStore requires a bucket name',
     missingStaticFileURLPrefix: 'S3RedirectsStore requires a staticFileURLPrefix',
     partialCredentials: 'S3RedirectsStore requires both accessKeyId and secretAccessKey when either is provided',
-    missingResponseBody: 'S3 GetObject returned no body'
+    missingResponseBody: 'S3 GetObject returned no body',
+    requestFailed: 'Something went wrong, please try again.',
 };
 const stripLeadingAndTrailingSlashes = (value = '') => value.replace(/^\/+|\/+$/g, '');
 // Validates and normalises the config: the slash-trimmed fields
 // (`staticFileURLPrefix`, `tenantPrefix`) are stripped via `transform` so the
 // constructor consumes ready-to-use values, plus the credential-pair rule
 // (accessKeyId and secretAccessKey must be supplied together).
-const configSchema = zod_1.z.object({
-    bucket: zod_1.z.string({ error: (0, tpl_1.default)(messages.missingBucket) }).min(1, { error: (0, tpl_1.default)(messages.missingBucket) }),
-    staticFileURLPrefix: zod_1.z.string({ error: (0, tpl_1.default)(messages.missingStaticFileURLPrefix) })
+const configSchema = zod_1.z
+    .object({
+    bucket: zod_1.z
+        .string({ error: (0, tpl_1.default)(messages.missingBucket) })
+        .min(1, { error: (0, tpl_1.default)(messages.missingBucket) }),
+    staticFileURLPrefix: zod_1.z
+        .string({ error: (0, tpl_1.default)(messages.missingStaticFileURLPrefix) })
         .transform(stripLeadingAndTrailingSlashes)
-        .refine(value => value.length > 0, { error: (0, tpl_1.default)(messages.missingStaticFileURLPrefix) }),
+        .refine((value) => value.length > 0, { error: (0, tpl_1.default)(messages.missingStaticFileURLPrefix) }),
     tenantPrefix: zod_1.z.string().transform(stripLeadingAndTrailingSlashes).optional(),
     region: zod_1.z.string().optional(),
     endpoint: zod_1.z.string().optional(),
     forcePathStyle: zod_1.z.boolean().optional(),
     accessKeyId: zod_1.z.string().optional(),
     secretAccessKey: zod_1.z.string().optional(),
-    sessionToken: zod_1.z.string().optional()
-}).refine((config) => {
+    sessionToken: zod_1.z.string().optional(),
+})
+    .refine((config) => {
     // accessKeyId and secretAccessKey must be supplied together (or not at all).
     const hasAccessKey = Boolean(config.accessKeyId);
     const hasSecretKey = Boolean(config.secretAccessKey);
@@ -95,7 +101,7 @@ class S3RedirectsStore extends adapter_base_redirects_1.RedirectsStoreBase {
         const result = configSchema.safeParse(config);
         if (!result.success) {
             throw new errors.IncorrectUsageError({
-                message: [...new Set(result.error.issues.map(issue => issue.message))].join('; ')
+                message: [...new Set(result.error.issues.map((issue) => issue.message))].join('; '),
             });
         }
         return result.data;
@@ -119,13 +125,13 @@ class S3RedirectsStore extends adapter_base_redirects_1.RedirectsStoreBase {
         const clientConfig = {
             region: options.region,
             endpoint: options.endpoint,
-            forcePathStyle: options.forcePathStyle
+            forcePathStyle: options.forcePathStyle,
         };
         if (hasCredentialPair) {
             clientConfig.credentials = {
                 accessKeyId: options.accessKeyId,
                 secretAccessKey: options.secretAccessKey,
-                sessionToken: options.sessionToken
+                sessionToken: options.sessionToken,
             };
         }
         this.client = new client_s3_1.S3Client(clientConfig);
@@ -135,11 +141,11 @@ class S3RedirectsStore extends adapter_base_redirects_1.RedirectsStoreBase {
         try {
             const response = await this.client.send(new client_s3_1.GetObjectCommand({
                 Bucket: this.bucket,
-                Key: this.buildKey()
+                Key: this.buildKey(),
             }));
             if (!response.Body) {
                 throw new errors.InternalServerError({
-                    message: (0, tpl_1.default)(messages.missingResponseBody)
+                    message: (0, tpl_1.default)(messages.missingResponseBody),
                 });
             }
             body = await response.Body.transformToString('utf-8');
@@ -148,25 +154,30 @@ class S3RedirectsStore extends adapter_base_redirects_1.RedirectsStoreBase {
             if (this._isNotFound(err)) {
                 return [];
             }
-            throw err;
+            throw this._requestError(err);
         }
         return (0, redirect_config_parser_1.parseJson)(body);
     }
     async replaceAll(redirects) {
         const key = this.buildKey();
-        if (await this._canonicalExists()) {
-            await this.client.send(new client_s3_1.CopyObjectCommand({
+        try {
+            if (await this._canonicalExists()) {
+                await this.client.send(new client_s3_1.CopyObjectCommand({
+                    Bucket: this.bucket,
+                    Key: (0, utils_1.getBackupRedirectsFilePath)(key),
+                    CopySource: `${this.bucket}/${key}`,
+                }));
+            }
+            await this.client.send(new client_s3_1.PutObjectCommand({
                 Bucket: this.bucket,
-                Key: (0, utils_1.getBackupRedirectsFilePath)(key),
-                CopySource: `${this.bucket}/${key}`
+                Key: key,
+                Body: JSON.stringify(redirects),
+                ContentType: 'application/json',
             }));
         }
-        await this.client.send(new client_s3_1.PutObjectCommand({
-            Bucket: this.bucket,
-            Key: key,
-            Body: JSON.stringify(redirects),
-            ContentType: 'application/json'
-        }));
+        catch (err) {
+            throw this._requestError(err);
+        }
     }
     buildKey() {
         const parts = [this.tenantPrefix, this.staticFileURLPrefix, DEFAULT_FILENAME].filter(Boolean);
@@ -176,7 +187,7 @@ class S3RedirectsStore extends adapter_base_redirects_1.RedirectsStoreBase {
         try {
             await this.client.send(new client_s3_1.HeadObjectCommand({
                 Bucket: this.bucket,
-                Key: this.buildKey()
+                Key: this.buildKey(),
             }));
             return true;
         }
@@ -184,8 +195,18 @@ class S3RedirectsStore extends adapter_base_redirects_1.RedirectsStoreBase {
             if (this._isNotFound(err)) {
                 return false;
             }
-            throw err;
+            throw this._requestError(err);
         }
+    }
+    _requestError(err) {
+        // This store's own errors already say what went wrong; re-wrapping would hide it.
+        if (err instanceof errors.InternalServerError) {
+            return err;
+        }
+        return new errors.InternalServerError({
+            message: (0, tpl_1.default)(messages.requestFailed),
+            err: err,
+        });
     }
     _isNotFound(err) {
         return err instanceof client_s3_1.NotFound || err instanceof client_s3_1.NoSuchKey;

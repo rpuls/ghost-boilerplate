@@ -1,8 +1,9 @@
-const {createAddColumnMigration} = require('../../utils');
-
-module.exports = createAddColumnMigration('tokens', 'otc_used_count', {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+const utils_1 = require("../../utils");
+exports.default = (0, utils_1.createAddColumnMigration)('tokens', 'otc_used_count', {
     type: 'integer',
     nullable: false,
     unsigned: true,
-    defaultTo: 0
+    defaultTo: 0,
 });

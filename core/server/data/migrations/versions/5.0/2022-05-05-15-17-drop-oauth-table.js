@@ -1,3 +1,4 @@
-const {dropTables} = require('../../utils');
-
-module.exports = dropTables(['oauth']);
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+const utils_1 = require("../../utils");
+exports.default = (0, utils_1.dropTables)(['oauth']);

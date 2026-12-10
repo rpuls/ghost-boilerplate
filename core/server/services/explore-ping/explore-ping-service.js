@@ -1,22 +1,22 @@
 "use strict";
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.ExplorePingService = void 0;
+const version_1 = __importDefault(require("@tryghost/version"));
 class ExplorePingService {
     settingsCache;
     config;
-    labs;
     logging;
-    ghostVersion;
     request;
     posts;
     members;
     statsService;
-    constructor({ settingsCache, config, labs, logging, ghostVersion, request, posts, members, statsService }) {
+    constructor({ settingsCache, config, logging, request, posts, members, statsService, }) {
         this.settingsCache = settingsCache;
         this.config = config;
-        this.labs = labs;
         this.logging = logging;
-        this.ghostVersion = ghostVersion;
         this.request = request;
         this.posts = posts;
         this.members = members;
@@ -24,18 +24,18 @@ class ExplorePingService {
     }
     async constructPayload() {
         const payload = {
-            ghost: this.ghostVersion.full,
+            ghost: version_1.default.full,
             site_uuid: this.settingsCache.get('site_uuid'),
             url: this.config.get('url'),
             theme: this.settingsCache.get('active_theme'),
             facebook: this.settingsCache.get('facebook'),
-            twitter: this.settingsCache.get('twitter')
+            twitter: this.settingsCache.get('twitter'),
         };
         try {
             const [totalPosts, lastPublishedAt, firstPublishedAt] = await Promise.all([
                 this.posts.stats.getTotalPostsPublished(),
                 this.posts.stats.getMostRecentlyPublishedPostDate(),
-                this.posts.stats.getFirstPublishedPostDate()
+                this.posts.stats.getFirstPublishedPostDate(),
             ]);
             payload.posts_total = totalPosts;
             payload.posts_last = lastPublishedAt ? lastPublishedAt.toISOString() : null;
@@ -44,7 +44,7 @@ class ExplorePingService {
         catch (err) {
             this.logging.warn('Failed to fetch post statistics', {
                 error: err.message,
-                context: 'explore-ping-service'
+                context: 'explore-ping-service',
             });
             payload.posts_total = null;
             payload.posts_last = null;
@@ -69,7 +69,7 @@ class ExplorePingService {
             catch (err) {
                 this.logging.warn('Failed to fetch member statistics', {
                     error: err.message,
-                    context: 'explore-ping-service'
+                    context: 'explore-ping-service',
                 });
                 payload.members_total = null;
                 payload.mrr = null;
@@ -85,8 +85,8 @@ class ExplorePingService {
                 method: 'POST',
                 body: json,
                 headers: {
-                    'Content-Type': 'application/json'
-                }
+                    'Content-Type': 'application/json',
+                },
             });
             this.logging.info('Explore Response', response.statusCode, response.statusMessage);
             return response;
@@ -96,9 +96,6 @@ class ExplorePingService {
         }
     }
     async ping() {
-        if (!this.labs.isSet('explore')) {
-            return;
-        }
         const exploreUrl = this.config.get('explore:update_url');
         if (!exploreUrl) {
             this.logging.warn('Explore URL not set');

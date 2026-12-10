@@ -1,13 +1,12 @@
-const _ = require('lodash');
 const BaseMapGenerator = require('./base-site-map-generator');
 
 class TagsMapGenerator extends BaseMapGenerator {
-    constructor(opts) {
-        super();
+  constructor(opts) {
+    super();
 
-        this.name = 'tags';
-        _.extend(this, opts);
-    }
+    this.name = 'tags';
+    Object.assign(this, opts);
+  }
 }
 
 module.exports = TagsMapGenerator;

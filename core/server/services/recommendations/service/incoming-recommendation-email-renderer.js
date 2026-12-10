@@ -12,13 +12,13 @@ class IncomingRecommendationEmailRenderer {
     async renderHTML(recommendation, recipient) {
         return this.#staffService.api.emails.renderHTML('recommendation-received', {
             recommendation,
-            recipient
+            recipient,
         });
     }
     async renderText(recommendation, recipient) {
         return this.#staffService.api.emails.renderText('recommendation-received', {
             recommendation,
-            recipient
+            recipient,
         });
     }
 }

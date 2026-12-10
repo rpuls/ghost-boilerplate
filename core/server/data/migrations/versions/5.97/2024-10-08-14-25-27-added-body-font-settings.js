@@ -1,8 +1,9 @@
-const {addSetting} = require('../../utils');
-
-module.exports = addSetting({
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+const utils_1 = require("../../utils");
+exports.default = (0, utils_1.addSetting)({
     key: 'body_font',
     value: '',
     type: 'string',
-    group: 'site'
+    group: 'site',
 });

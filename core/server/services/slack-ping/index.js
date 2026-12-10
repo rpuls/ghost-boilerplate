@@ -1,31 +1,18 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
+const service_1 = require("#support/service");
 const slack_ping_service_1 = require("./slack-ping-service");
-class SlackPingServiceWrapper {
-    service;
-    init() {
-        if (this.service) {
-            // Already done
-            return;
-        }
-        // Wire up all the dependencies
-        const { blogIcon } = require('../../lib/image');
-        const events = require('../../lib/common/events');
-        const logging = require('@tryghost/logging');
-        const request = require('@tryghost/request');
-        const settingsCache = require('../../../shared/settings-cache');
-        const urlService = require('../url');
-        const urlUtils = require('../../../shared/url-utils').default;
-        this.service = new slack_ping_service_1.SlackPingService({
-            blogIcon,
-            events,
-            logging,
-            request,
-            settingsCache,
-            urlService,
-            urlUtils
-        });
-        this.service.subscribeEvents();
-    }
-}
-exports.default = new SlackPingServiceWrapper();
+exports.default = (0, service_1.defineService)('Slack ping', {
+    create: () => new slack_ping_service_1.SlackPingService({
+        blogIcon: require('../../lib/image').blogIcon,
+        events: require('../../lib/common/events'),
+        logging: require('@tryghost/logging'),
+        request: require('../../lib/request-external'),
+        settingsCache: require('../../../shared/settings-cache'),
+        urlService: require('../url'),
+        urlUtils: require('../../../shared/url-utils').default,
+    }),
+    start: (service) => service.subscribeEvents(),
+    // Also removes the listeners of a partial subscription when start fails.
+    stop: (service) => service.unsubscribeEvents(),
+});

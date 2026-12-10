@@ -12,5 +12,5 @@ const urlUtils = require('../../../shared/url-utils').default;
 exports.default = new post_scheduling_1.default({
     apiUrl: urlUtils.urlFor('api', { type: 'admin' }, true),
     adapter: (0, error_capture_1.withErrorCapture)(adapter_manager_1.default.getAdapter('scheduling')),
-    internalKeys: internal_keys_1.default
+    internalKeys: internal_keys_1.default.service,
 });

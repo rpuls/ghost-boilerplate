@@ -1,10 +1,15 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.DonationBookshelfRepository = void 0;
+const attribution_1 = require("../../lib/db-types/attribution");
 class DonationBookshelfRepository {
     #Model;
-    constructor({ DonationPaymentEventModel }) {
+    constructor({ DonationPaymentEventModel, }) {
         this.#Model = DonationPaymentEventModel;
+    }
+    async existsByCheckoutSessionId(checkoutSessionId) {
+        const existing = await this.#Model.findOne({ stripe_checkout_session_id: checkoutSessionId }, { require: false });
+        return !!existing;
     }
     async save(event) {
         await this.#Model.add({
@@ -13,18 +18,9 @@ class DonationBookshelfRepository {
             member_id: event.memberId,
             amount: event.amount,
             currency: event.currency,
+            stripe_checkout_session_id: event.stripeCheckoutSessionId,
             donation_message: event.donationMessage,
-            attribution_id: event.attributionId,
-            attribution_url: event.attributionUrl,
-            attribution_type: event.attributionType,
-            referrer_source: event.referrerSource,
-            referrer_medium: event.referrerMedium,
-            referrer_url: event.referrerUrl,
-            utm_source: event.utmSource,
-            utm_medium: event.utmMedium,
-            utm_campaign: event.utmCampaign,
-            utm_term: event.utmTerm,
-            utm_content: event.utmContent
+            ...attribution_1.AttributionColumns.parse(event.attribution),
         });
     }
 }

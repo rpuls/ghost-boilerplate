@@ -18,7 +18,7 @@
  *    (Bing, Yandex, Seznam.cz, Naver, and others)
  *
  * The API key file is served by the middleware in:
- * ghost/core/core/frontend/web/middleware/serve-indexnow-key.js
+ * ghost/core/frontend/web/middleware/serve-indexnow-key.js
  */
 var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
@@ -31,17 +31,15 @@ const constants_1 = require("./constants");
 class IndexNowPingService {
     settingsCache;
     config;
-    labs;
     urlService;
     urlUtils;
     request;
     logging;
     events;
     listener;
-    constructor({ settingsCache, config, labs, urlService, urlUtils, request, logging, events }) {
+    constructor({ settingsCache, config, urlService, urlUtils, request, logging, events, }) {
         this.settingsCache = settingsCache;
         this.config = config;
-        this.labs = labs;
         this.urlService = urlService;
         this.urlUtils = urlUtils;
         this.request = request;
@@ -62,12 +60,16 @@ class IndexNowPingService {
      * These are fields that affect how the post appears in search results.
      */
     hasSeoRelevantChanges(model) {
-        return constants_1.seoFields.some(field => model.get(field) !== model.previous(field));
+        return constants_1.seoFields.some((field) => model.get(field) !== model.previous(field));
     }
     /**
      * Ping IndexNow with a URL.
      */
     async ping(post) {
+        // Skip if in development
+        if (this.config.get('env') === 'development') {
+            return;
+        }
         // Skip pages - only ping for posts
         if (post.type === 'page') {
             return;
@@ -80,10 +82,6 @@ class IndexNowPingService {
         if (this.config.isPrivacyDisabled('useIndexNow')) {
             return;
         }
-        // Skip if IndexNow is not enabled in labs
-        if (!this.labs.isSet('indexnow')) {
-            return;
-        }
         // Don't ping for the default posts
         if (post.slug && constants_1.defaultPostSlugs.indexOf(post.slug) > -1) {
             return;
@@ -94,11 +92,11 @@ class IndexNowPingService {
         // publishing.
         let url = null;
         try {
-            url = this.urlService.facade.getUrlForResource({ ...post, type: 'posts' }, { absolute: true });
+            url = this.urlService.getUrlForResource({ ...post, type: 'posts' }, { absolute: true });
             if (!url || url.endsWith('/404/')) {
                 this.logging.warn({
                     event: { name: 'indexnow.unresolved_url' },
-                    post: { id: post.id, slug: post.slug, url }
+                    post: { id: post.id, slug: post.slug, url },
                 }, `${constants_1.INDEXNOW_LOG_KEY} Skipped ping - post has no resolvable URL`);
                 return;
             }
@@ -107,7 +105,7 @@ class IndexNowPingService {
             if (!key) {
                 this.logging.warn({
                     event: { name: 'indexnow.api_key_missing' },
-                    post: { id: post.id, slug: post.slug }
+                    post: { id: post.id, slug: post.slug },
                 }, `${constants_1.INDEXNOW_LOG_KEY} API key not available`);
                 return;
             }
@@ -120,19 +118,19 @@ class IndexNowPingService {
             indexNowUrl.searchParams.set('keyLocation', this.urlUtils.urlJoin(siteUrl, `${key}.txt`));
             const response = await this.request(indexNowUrl.toString(), {
                 timeout: {
-                    request: 5 * 1000 // 5 second timeout
-                }
+                    request: 5 * 1000, // 5 second timeout
+                },
             });
             if (response.statusCode !== 200 && response.statusCode !== 202) {
                 throw new errors_1.default.InternalServerError({
                     message: `IndexNow returned unexpected status: ${response.statusCode}`,
-                    statusCode: response.statusCode
+                    statusCode: response.statusCode,
                 });
             }
             this.logging.info({
                 event: { name: 'indexnow.pinged' },
                 post: { id: post.id, slug: post.slug, url },
-                http: { response: { status_code: response.statusCode } }
+                http: { response: { status_code: response.statusCode } },
             }, `${constants_1.INDEXNOW_LOG_KEY} Successfully pinged ${url}`);
         }
         catch (err) {
@@ -144,7 +142,7 @@ class IndexNowPingService {
                 event: { name: eventName },
                 post: { id: post.id, slug: post.slug, url },
                 http: { response: { status_code: statusCode } },
-                err: error
+                err: error,
             }, `${constants_1.INDEXNOW_LOG_KEY} ${error.message}`);
         }
     }
@@ -162,8 +160,8 @@ class IndexNowPingService {
                     err,
                     message: err.message,
                     context: (0, tpl_1.default)(constants_1.messages.requestFailedError, { service: 'IndexNow' }),
-                    help: (0, tpl_1.default)(constants_1.messages.requestFailedHelp, { url: 'https://ghost.org/docs/' })
-                })
+                    help: (0, tpl_1.default)(constants_1.messages.requestFailedHelp, { url: 'https://docs.ghost.org/' }),
+                }),
             };
         }
         if (statusCode === 422 || statusCode === 403) {
@@ -173,8 +171,8 @@ class IndexNowPingService {
                     err,
                     message: 'IndexNow key validation failed',
                     context: (0, tpl_1.default)(constants_1.messages.requestFailedError, { service: 'IndexNow' }),
-                    help: 'Ensure your IndexNow API key file is accessible at the correct URL'
-                })
+                    help: 'Ensure your IndexNow API key file is accessible at the correct URL',
+                }),
             };
         }
         return {
@@ -183,8 +181,8 @@ class IndexNowPingService {
                 err,
                 message: err.message,
                 context: (0, tpl_1.default)(constants_1.messages.requestFailedError, { service: 'IndexNow' }),
-                help: (0, tpl_1.default)(constants_1.messages.requestFailedHelp, { url: 'https://ghost.org/docs/' })
-            })
+                help: (0, tpl_1.default)(constants_1.messages.requestFailedHelp, { url: 'https://docs.ghost.org/' }),
+            }),
         };
     }
     /**
@@ -206,7 +204,7 @@ class IndexNowPingService {
             // collection filters (e.g. `tag:foo`) when resolving the post URL;
             // without them a tag/author-filtered post resolves to /404/
             authors: model.related('authors').toJSON(),
-            tags: model.related('tags').toJSON()
+            tags: model.related('tags').toJSON(),
         }).catch(() => {
             // Errors are already logged inside ping()
             // This catch is just to prevent unhandled rejection warnings
@@ -217,13 +215,15 @@ class IndexNowPingService {
      */
     subscribeEvents() {
         // Listen for new posts being published
-        this.events
-            .removeListener('post.published', this.listener)
-            .on('post.published', this.listener);
+        this.events.removeListener('post.published', this.listener).on('post.published', this.listener);
         // Also listen for published posts being edited
         this.events
             .removeListener('post.published.edited', this.listener)
             .on('post.published.edited', this.listener);
+    }
+    unsubscribeEvents() {
+        this.events.removeListener('post.published', this.listener);
+        this.events.removeListener('post.published.edited', this.listener);
     }
 }
 exports.IndexNowPingService = IndexNowPingService;

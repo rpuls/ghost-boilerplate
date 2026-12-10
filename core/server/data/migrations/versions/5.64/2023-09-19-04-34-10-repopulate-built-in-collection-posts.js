@@ -1,10 +1,14 @@
-const logging = require('@tryghost/logging');
-
-module.exports = {
+"use strict";
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
+Object.defineProperty(exports, "__esModule", { value: true });
+const logging_1 = __importDefault(require("@tryghost/logging"));
+exports.default = {
     async up() {
-        logging.warn('Skipping migration - noop');
+        logging_1.default.warn('Skipping migration - noop');
     },
     async down() {
-        logging.warn('Skipping migration - noop');
-    }
+        logging_1.default.warn('Skipping migration - noop');
+    },
 };

@@ -17,18 +17,20 @@ function getHostInfo(config) {
     const hasSeparateBackendHost = backendHost && backendHost !== frontendHost;
     return {
         backendHost,
-        hasSeparateBackendHost
+        hasSeparateBackendHost,
     };
 }
 function getBackendMountPath() {
     const { backendHost, hasSeparateBackendHost } = getHostInfo(this);
     // with a separate admin url only serve on that host, otherwise serve on all hosts
-    return (hasSeparateBackendHost) && backendHost ? backendHost : DEFAULT_HOST_ARG;
+    return hasSeparateBackendHost && backendHost ? backendHost : DEFAULT_HOST_ARG;
 }
 function getFrontendMountPath() {
     const { backendHost, hasSeparateBackendHost } = getHostInfo(this);
     // with a separate admin url we adjust the frontend vhost to exclude requests to that host, otherwise serve on all hosts
-    return (hasSeparateBackendHost && backendHost) ? new RegExp(`^(?!${escapeRegExp(backendHost)}).*`) : DEFAULT_HOST_ARG;
+    return hasSeparateBackendHost && backendHost
+        ? new RegExp(`^(?!${escapeRegExp(backendHost)}).*`)
+        : DEFAULT_HOST_ARG;
 }
 function isPrivacyDisabled(privacyFlag) {
     if (!this.get('privacy')) {
@@ -67,7 +69,7 @@ function getContentPath(type) {
         default:
             // new Error is allowed here, as we do not want config to depend on @tryghost/error
             // @TODO: revisit this decision when @tryghost/error is no longer dependent on all of ghost-ignition
-            // eslint-disable-next-line ghost/ghost-custom/no-native-error
+            // oxlint-disable-next-line ghost/ghost-custom/no-native-error
             throw new Error('getContentPath was called with: ' + type);
     }
 }
@@ -76,11 +78,11 @@ function isTestEnv() {
 }
 /**
  * env defaults to 'development' when NODE_ENV is unset (see getNodeEnv() in
- * ./utils.ts), matching ghost.js's own `process.env.NODE_ENV = process.env.NODE_ENV
+ * ./utils.ts), matching index.js's own `process.env.NODE_ENV = process.env.NODE_ENV
  * || 'development'` at the real CLI entry point — so in any Ghost boot via the
  * normal entry point, this and a raw `process.env.NODE_ENV` check agree. They
  * only diverge for programmatic embedders that require core modules directly
- * without going through ghost.js and never set NODE_ENV themselves — those now
+ * without going through index.js and never set NODE_ENV themselves — those now
  * count as 'development' (e.g. explore-ping/update-check will phone home)
  * rather than being silently skipped.
  */

@@ -49,12 +49,16 @@ const YAML_FILENAME = 'routes.yaml';
 const DEFAULT_SETTINGS_FILENAME = 'default-routes.yaml';
 const messages = {
     missingPaths: 'FileStore requires basePath and defaultSettingsBasePath.',
-    ensureSettings: 'Error trying to access settings files in {path}.'
+    ensureSettings: 'Error trying to access settings files in {path}.',
 };
 // Validates the required paths sourced from config. Used by `FileStore.validate`.
 const configSchema = zod_1.z.object({
-    basePath: zod_1.z.string({ error: (0, tpl_1.default)(messages.missingPaths) }).min(1, { error: (0, tpl_1.default)(messages.missingPaths) }),
-    defaultSettingsBasePath: zod_1.z.string({ error: (0, tpl_1.default)(messages.missingPaths) }).min(1, { error: (0, tpl_1.default)(messages.missingPaths) })
+    basePath: zod_1.z
+        .string({ error: (0, tpl_1.default)(messages.missingPaths) })
+        .min(1, { error: (0, tpl_1.default)(messages.missingPaths) }),
+    defaultSettingsBasePath: zod_1.z
+        .string({ error: (0, tpl_1.default)(messages.missingPaths) })
+        .min(1, { error: (0, tpl_1.default)(messages.missingPaths) }),
 });
 /**
  * Local-disk store for route settings. Reads and writes the user's
@@ -79,7 +83,7 @@ class FileStore extends adapter_base_route_settings_1.RouteSettingsStoreBase {
         const result = configSchema.safeParse(config);
         if (!result.success) {
             throw new errors.IncorrectUsageError({
-                message: [...new Set(result.error.issues.map(issue => issue.message))].join('; ')
+                message: [...new Set(result.error.issues.map((issue) => issue.message))].join('; '),
             });
         }
     }
@@ -91,8 +95,9 @@ class FileStore extends adapter_base_route_settings_1.RouteSettingsStoreBase {
         // `getBackupFilePath` is a test-only injection seam — it never comes from
         // config (nconf holds static values), so it's read from the raw input
         // rather than the validated schema output.
-        this.getBackupFilePath = config.getBackupFilePath
-            ?? utils_1.getBackupRouteSettingsFilePath;
+        this.getBackupFilePath =
+            config.getBackupFilePath ??
+                utils_1.getBackupRouteSettingsFilePath;
     }
     async get() {
         const yamlPath = path_1.default.join(this.basePath, YAML_FILENAME);
@@ -128,7 +133,7 @@ class FileStore extends adapter_base_route_settings_1.RouteSettingsStoreBase {
             throw new errors.InternalServerError({
                 message: (0, tpl_1.default)(messages.ensureSettings, { path: this.basePath }),
                 err: err,
-                context: err.path
+                context: err.path,
             });
         }
     }
@@ -141,7 +146,7 @@ class FileStore extends adapter_base_route_settings_1.RouteSettingsStoreBase {
             throw new errors.InternalServerError({
                 message: (0, tpl_1.default)(messages.ensureSettings, { path: this.defaultSettingsBasePath }),
                 err: err,
-                context: err.path
+                context: err.path,
             });
         }
     }
@@ -157,7 +162,7 @@ class FileStore extends adapter_base_route_settings_1.RouteSettingsStoreBase {
             throw new errors.InternalServerError({
                 message: (0, tpl_1.default)(messages.ensureSettings, { path: this.basePath }),
                 err: err,
-                context: err.path
+                context: err.path,
             });
         }
     }

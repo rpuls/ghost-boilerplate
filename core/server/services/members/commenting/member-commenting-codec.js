@@ -33,7 +33,7 @@ exports.MemberCommentingCodec = {
         return JSON.stringify({
             disabled: commenting.disabled,
             disabledReason: commenting.disabledReason,
-            disabledUntil: commenting.disabledUntil?.toISOString() ?? null
+            disabledUntil: commenting.disabledUntil?.toISOString() ?? null,
         });
     },
     /**
@@ -47,7 +47,7 @@ exports.MemberCommentingCodec = {
         return {
             disabled: commenting.disabled,
             disabled_reason: commenting.disabledReason,
-            disabled_until: commenting.disabledUntil?.toISOString() ?? null
+            disabled_until: commenting.disabledUntil?.toISOString() ?? null,
         };
-    }
+    },
 };

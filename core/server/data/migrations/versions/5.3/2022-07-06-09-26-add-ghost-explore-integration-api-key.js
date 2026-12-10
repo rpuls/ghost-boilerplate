@@ -1,78 +1,79 @@
-const {InternalServerError} = require('@tryghost/errors');
-const logging = require('@tryghost/logging');
-const security = require('@tryghost/security');
-const {default: ObjectID} = require('bson-objectid');
-const {createTransactionalMigration} = require('../../utils');
-
+"use strict";
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
+Object.defineProperty(exports, "__esModule", { value: true });
+const errors_1 = require("@tryghost/errors");
+const logging_1 = __importDefault(require("@tryghost/logging"));
+const security_1 = __importDefault(require("@tryghost/security"));
+const bson_objectid_1 = __importDefault(require("bson-objectid"));
+const utils_1 = require("../../utils");
 const MIGRATION_USER = 1;
-
-module.exports = createTransactionalMigration(
-    async function up(knex) {
-        logging.info('Adding Admin API key for Ghost Explore Integration');
-
-        const integration = await knex('integrations').where({
-            slug: 'ghost-explore',
-            name: 'Ghost Explore'
-        }).first();
-
-        if (!integration) {
-            throw new InternalServerError({
-                message: 'Could not find Ghost Explore Integration'
-            });
-        }
-
-        const role = await knex('roles').where({
-            name: 'Ghost Explore Integration'
-        }).first();
-
-        if (!role) {
-            throw new InternalServerError({
-                message: 'Could not find Ghost Explore Integration Role'
-            });
-        }
-
-        const existingKey = await knex('api_keys').where({
-            integration_id: integration.id,
-            role_id: role.id
-        }).first();
-
-        if (existingKey) {
-            logging.warn('Admin API key already exists');
-            return;
-        }
-
-        await knex('api_keys').insert({
-            id: (new ObjectID()).toHexString(),
-            type: 'admin',
-            secret: security.secret.create('admin'),
-            role_id: role.id,
-            integration_id: integration.id,
-            created_at: knex.raw('current_timestamp'),
-            created_by: MIGRATION_USER
+exports.default = (0, utils_1.createTransactionalMigration)(async function up(knex) {
+    logging_1.default.info('Adding Admin API key for Ghost Explore Integration');
+    const integration = await knex('integrations')
+        .where({
+        slug: 'ghost-explore',
+        name: 'Ghost Explore',
+    })
+        .first();
+    if (!integration) {
+        throw new errors_1.InternalServerError({
+            message: 'Could not find Ghost Explore Integration',
         });
-    },
-    async function down(knex) {
-        logging.info('Removing Ghost Explore API key');
-
-        const integration = await knex('integrations').where({
-            slug: 'ghost-explore',
-            type: 'internal',
-            name: 'Ghost Explore'
-        }).first();
-
-        const role = await knex('roles').where({
-            name: 'Ghost Explore Integration'
-        }).first();
-
-        if (!role || !integration) {
-            logging.warn('Could not delete API key');
-            return;
-        }
-
-        logging.info('Deleting API Key');
-        await knex('api_keys').where({
-            integration_id: integration.id,
-            role_id: role.id
-        }).del();
     }
-);
+    const role = await knex('roles')
+        .where({
+        name: 'Ghost Explore Integration',
+    })
+        .first();
+    if (!role) {
+        throw new errors_1.InternalServerError({
+            message: 'Could not find Ghost Explore Integration Role',
+        });
+    }
+    const existingKey = await knex('api_keys')
+        .where({
+        integration_id: integration.id,
+        role_id: role.id,
+    })
+        .first();
+    if (existingKey) {
+        logging_1.default.warn('Admin API key already exists');
+        return;
+    }
+    await knex('api_keys').insert({
+        id: new bson_objectid_1.default().toHexString(),
+        type: 'admin',
+        secret: security_1.default.secret.create('admin'),
+        role_id: role.id,
+        integration_id: integration.id,
+        created_at: knex.raw('current_timestamp'),
+        created_by: MIGRATION_USER,
+    });
+}, async function down(knex) {
+    logging_1.default.info('Removing Ghost Explore API key');
+    const integration = await knex('integrations')
+        .where({
+        slug: 'ghost-explore',
+        type: 'internal',
+        name: 'Ghost Explore',
+    })
+        .first();
+    const role = await knex('roles')
+        .where({
+        name: 'Ghost Explore Integration',
+    })
+        .first();
+    if (!role || !integration) {
+        logging_1.default.warn('Could not delete API key');
+        return;
+    }
+    logging_1.default.info('Deleting API Key');
+    await knex('api_keys')
+        .where({
+        integration_id: integration.id,
+        role_id: role.id,
+    })
+        .del();
+});

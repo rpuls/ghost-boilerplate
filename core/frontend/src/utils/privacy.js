@@ -29,7 +29,7 @@ exports.SENSITIVE_ATTRIBUTES = [
     'order_id',
     'orderid',
     'payment',
-    'credit_card'
+    'credit_card',
 ];
 /**
  * Mask sensitive attributes in a payload

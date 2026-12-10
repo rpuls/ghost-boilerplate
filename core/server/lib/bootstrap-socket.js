@@ -6,18 +6,20 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.connectAndSend = void 0;
 const node_net_1 = __importDefault(require("node:net"));
 const logging_1 = __importDefault(require("@tryghost/logging"));
-const getErrorCode = (err) => (err && typeof err === 'object' && 'code' in err && typeof err.code === 'string'
+const getErrorCode = (err) => err && typeof err === 'object' && 'code' in err && typeof err.code === 'string'
     ? err.code
-    : undefined);
-const isValidPort = (port) => (typeof port === 'number' &&
-    Number.isInteger(port) &&
-    port >= 1 &&
-    port <= 65535);
-const hasSocketAddress = (socketAddress) => (typeof socketAddress?.host === 'string' && Boolean(socketAddress.host) &&
-    isValidPort(socketAddress.port));
+    : undefined;
+const isValidPort = (port) => typeof port === 'number' && Number.isInteger(port) && port >= 1 && port <= 65535;
+const hasSocketAddress = (socketAddress) => typeof socketAddress?.host === 'string' &&
+    Boolean(socketAddress.host) &&
+    isValidPort(socketAddress.port);
 const connectAndSend = (socketAddress, message) => {
     // Very basic guard against bad calls
-    if (!hasSocketAddress(socketAddress) || !logging_1.default || !logging_1.default.info || !logging_1.default.warn || message === undefined) {
+    if (!hasSocketAddress(socketAddress) ||
+        !logging_1.default ||
+        !logging_1.default.info ||
+        !logging_1.default.warn ||
+        message === undefined) {
         return Promise.resolve();
     }
     const client = new node_net_1.default.Socket();

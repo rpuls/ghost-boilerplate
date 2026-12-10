@@ -1,125 +1,138 @@
-const fs = require('fs');
-const path = require('path');
-const lexicalLib = require('../../lib/lexical');
-const labs = require('../../../shared/labs');
-const {finalize} = require('../email-rendering/finalize');
-const errors = require('@tryghost/errors');
-const {MESSAGES} = require('./constants');
-const {wrapReplacementStrings} = require('@tryghost/kg-default-nodes').utils.replacementStrings;
-const linkReplacer = require('../lib/link-replacer');
-const emailDesign = require('../email-rendering/email-design');
-const {registerHelpers} = require('../email-service/helpers/register-helpers');
-
+"use strict";
+var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() { return m[k]; } };
+    }
+    Object.defineProperty(o, k2, desc);
+}) : (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    o[k2] = m[k];
+}));
+var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
+    Object.defineProperty(o, "default", { enumerable: true, value: v });
+}) : function(o, v) {
+    o["default"] = v;
+});
+var __importStar = (this && this.__importStar) || (function () {
+    var ownKeys = function(o) {
+        ownKeys = Object.getOwnPropertyNames || function (o) {
+            var ar = [];
+            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
+            return ar;
+        };
+        return ownKeys(o);
+    };
+    return function (mod) {
+        if (mod && mod.__esModule) return mod;
+        var result = {};
+        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
+        __setModuleDefault(result, mod);
+        return result;
+    };
+})();
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.MemberWelcomeEmailRenderer = void 0;
+const finalize_1 = require("../../lib/email-rendering/finalize");
+const errors_1 = require("@tryghost/errors");
+const handlebars_1 = __importDefault(require("handlebars"));
+const kg_default_nodes_1 = require("@tryghost/kg-default-nodes");
+const link_replacer_1 = require("../../lib/link-replacer");
+const emailDesign = __importStar(require("../../lib/email-rendering/email-design"));
+const constants_1 = require("./constants");
+const { wrapReplacementStrings } = kg_default_nodes_1.utils.replacementStrings;
 const REPLACEMENT_REGEX = /%%\{(\w+?)(?:,? *"(.*?)")?\}%%/g;
 const UNMATCHED_TOKEN_REGEX = /%%\{.*?\}%%/g;
-
+const PLACEHOLDER_REGEX = /%%\{(\w+)\}%%/g;
+// Marks member placeholders while unknown tokens are removed, so that removal can't reach them.
+const MARKER = '\uE000';
+const MARKED_PLACEHOLDER_REGEX = /\uE000(\w+)\uE000/g;
+// Stand-ins for the tracking parameters until the URL is a string, as the newsletter renderer
+// does with `--uuid--`: URL objects percent-encode `%%{...}%%`.
+const UUID_MARKER = '--uuid--';
+const STEP_ID_MARKER = '--step-id--';
+// Only the m and step values: the redirect path, which includes the site's own path, may
+// contain the marker text too.
+const UUID_PARAM_REGEX = new RegExp(`([?&])m=${UUID_MARKER}(?=&|$)`);
+const STEP_ID_PARAM_REGEX = new RegExp(`([?&])step=${STEP_ID_MARKER}(?=&|$)`);
+const MEMBER_VALUES = {
+    first_name: ({ member }) => {
+        const name = member.name?.trim();
+        if (!name) {
+            return undefined;
+        }
+        return name.split(/\s+/)[0];
+    },
+    name: ({ member }) => member.name,
+    email: ({ member }) => member.email,
+    uuid: ({ member }) => member.uuid,
+};
+// Server-generated values, inserted unescaped as newsletters do.
+const TRUSTED_IDS = new Set(['uuid', 'step_id', 'unsubscribe_url', 'list_unsubscribe']);
+// The token names authors can write in content and subjects; anything else is removed.
+const CONTENT_TOKEN_IDS = [...Object.keys(MEMBER_VALUES), 'site_title', 'site_url'];
+// Lexical renders `{token}` as inline code; this matches those wrappers so they can be removed.
+const CODE_WRAPPED_TOKEN_REGEX = new RegExp(`<code>(\\{(?:${CONTENT_TOKEN_IDS.join('|')})(?:\\s*,?\\s*"[^"]*")?\\})<\\/code>`, 'g');
 class MemberWelcomeEmailRenderer {
+    Handlebars;
     #wrapperTemplate;
     #dir;
-
-    constructor({t, dir}) {
+    #urlUtils;
+    #linkTracking;
+    #renderLexical;
+    constructor({ t, dir, labs, urlUtils, linkTracking, registerHelpers, renderLexical, readTemplate, }) {
         this.#dir = dir;
-        this.Handlebars = require('handlebars').create();
+        this.#urlUtils = urlUtils;
+        this.#linkTracking = linkTracking;
+        this.#renderLexical = renderLexical;
+        this.Handlebars = handlebars_1.default.create();
         registerHelpers(this.Handlebars, labs, t);
-        const baseStylesSource = fs.readFileSync(
-            path.join(__dirname, '../email-rendering/partials/base-styles.hbs'),
-            'utf8'
-        );
-        const contentStylesSource = fs.readFileSync(
-            path.join(__dirname, '../email-rendering/partials/content-styles.hbs'),
-            'utf8'
-        );
-        const cardStylesSource = fs.readFileSync(
-            path.join(__dirname, '../email-rendering/partials/card-styles.hbs'),
-            'utf8'
-        );
-        this.Handlebars.registerPartial('baseStyles', baseStylesSource);
-        this.Handlebars.registerPartial('contentStyles', contentStylesSource);
-        this.Handlebars.registerPartial('cardStyles', cardStylesSource);
-        const emailStylesSource = fs.readFileSync(
-            path.join(__dirname, '../email-service/email-templates/partials/styles.hbs'),
-            'utf8'
-        );
-        this.Handlebars.registerPartial('styles', emailStylesSource);
-        const emailWrapperSource = fs.readFileSync(
-            path.join(__dirname, '../email-rendering/partials/email-wrapper.hbs'),
-            'utf8'
-        );
-        this.Handlebars.registerPartial('emailWrapper', emailWrapperSource);
-        const wrapperSource = fs.readFileSync(
-            path.join(__dirname, './email-templates/wrapper.hbs'),
-            'utf8'
-        );
-        this.#wrapperTemplate = this.Handlebars.compile(wrapperSource);
-    }
-
-    /**
-     * Builds replacement token definitions for member and site data
-     * @param {Object} options
-     * @param {Object} options.member - Member data
-     * @param {string} [options.member.name] - Member's full name
-     * @param {string} [options.member.email] - Member's email address
-     * @param {Object} options.siteSettings - Site settings
-     * @param {string} options.siteSettings.title - Site title
-     * @param {string} options.siteSettings.url - Site URL
-     * @returns {{id: string, getValue: () => string|undefined}[]}
-     */
-    #buildReplacementDefinitions({member, siteSettings}) {
-        return [
-            {id: 'first_name', getValue: () => {
-                const name = member.name?.trim();
-                if (!name) {
-                    return undefined;
-                }
-                return name.split(/\s+/)[0];
-            }},
-            {id: 'name', getValue: () => member.name},
-            {id: 'email', getValue: () => member.email},
-            {id: 'uuid', getValue: () => member.uuid},
-            {id: 'site_title', getValue: () => siteSettings.title},
-            {id: 'site_url', getValue: () => siteSettings.url}
+        const partials = [
+            'baseStyles',
+            'contentStyles',
+            'cardStyles',
+            'styles',
+            'emailWrapper',
         ];
+        for (const partial of partials) {
+            this.Handlebars.registerPartial(partial, readTemplate(partial));
+        }
+        this.#wrapperTemplate = this.Handlebars.compile(readTemplate('wrapper'));
     }
-
     /**
-     * Applies replacement tokens to a string
+     * Resolves the tokens authors write in content and subjects. Site tokens become their values,
+     * member tokens become `%%{<id>}%%` placeholders, and unknown tokens are removed.
      * Supports fallback values: {first_name, "friend"} renders "friend" if name is empty
-     * @param {Object} options
-     * @param {{id: string, getValue: () => string|undefined}[]} options.definitions - Replacement token definitions
-     * @param {string} options.text - The text to process (content body or subject line)
-     * @param {boolean} [options.escapeHtml=false] - Whether to HTML-escape replaced values
-     * @returns {string}
      */
-    #applyReplacements({definitions, text, escapeHtml = false}) {
-        let processed = wrapReplacementStrings(text);
-
-        processed = processed.replace(REPLACEMENT_REGEX, (match, property, fallback) => {
-            const def = definitions.find(d => d.id === property);
-            if (def) {
-                const raw = def.getValue();
-                const resolved = raw || fallback || '';
+    #resolveTokens({ text, siteSettings, placeholderFor, escapeHtml = false, }) {
+        const siteValues = {
+            site_title: siteSettings.title,
+            site_url: siteSettings.url,
+        };
+        const processed = wrapReplacementStrings(text).replace(REPLACEMENT_REGEX, (match, property, fallback) => {
+            if (Object.hasOwn(MEMBER_VALUES, property)) {
+                return `${MARKER}${placeholderFor(property, fallback)}${MARKER}`;
+            }
+            if (Object.hasOwn(siteValues, property)) {
+                const resolved = siteValues[property] || fallback || '';
                 return escapeHtml ? this.Handlebars.Utils.escapeExpression(resolved) : resolved;
             }
             return match;
         });
-
-        return processed.replace(UNMATCHED_TOKEN_REGEX, '');
+        return processed
+            .replace(UNMATCHED_TOKEN_REGEX, '')
+            .replace(MARKED_PLACEHOLDER_REGEX, '%%{$1}%%');
     }
-
     /**
-     * Renders a member welcome email
-     * @param {Object} options
-     * @param {string} options.lexical - Lexical JSON string to render
-     * @param {string} options.subject - Email subject (may contain template variables)
-     * @param {undefined | null | Object} options.designSettings - Email design settings loaded from the database
-     * @param {Object} options.member - Member data (name, email)
-     * @param {Object} options.siteSettings - Site settings (title, url, accentColor)
-     * @param {string} [options.unsubscribeUrl] - When set, the footer shows an "Unsubscribe from these emails" link instead of "Manage your preferences"
-     * @returns {Promise<{html: string, text: string, subject: string}>}
+     * Renders a member welcome email as a template that every recipient can share. Member values
+     * stay as `%%{<id>}%%` placeholders; `personalize` fills them in for one recipient.
      */
-    async render({lexical, subject, designSettings, member, siteSettings, unsubscribeUrl}) {
+    async render({ lexical, subject, designSettings, siteSettings, getUnsubscribeUrl, trackClicks = false, automationActionRevisionId = null, }) {
         designSettings = designSettings || {};
-
         const design = emailDesign.getEmailDesign({
             accentColor: siteSettings.accentColor,
             backgroundColor: designSettings.background_color,
@@ -133,36 +146,82 @@ class MemberWelcomeEmailRenderer {
             linkStyle: designSettings.link_style,
             postTitleColor: null,
             sectionTitleColor: designSettings.section_title_color,
-            titleFontWeight: designSettings.title_font_weight
+            titleFontWeight: designSettings.title_font_weight,
         });
-
         let content;
         try {
-            content = await lexicalLib.render(lexical, {target: 'email', design});
-        } catch (err) {
-            throw new errors.IncorrectUsageError({
-                message: MESSAGES.INVALID_LEXICAL_STRUCTURE,
-                context: err.message
+            const absoluteLexical = this.#urlUtils.transformReadyToAbsolute(lexical);
+            content = await this.#renderLexical(absoluteLexical, { target: 'email', design });
+        }
+        catch (err) {
+            throw new errors_1.IncorrectUsageError({
+                message: constants_1.MESSAGES.INVALID_LEXICAL_STRUCTURE,
+                context: err instanceof Error ? err.message : undefined,
             });
         }
-
-        const definitions = this.#buildReplacementDefinitions({member, siteSettings});
-
         // Remove <code> wrappers around replacement strings (Lexical treats curly braces as inline code)
-        const tokenIds = definitions.map(d => d.id).join('|');
-        content = content.replace(
-            new RegExp(`<code>(\\{(?:${tokenIds})(?:\\s*,?\\s*"[^"]*")?\\})<\\/code>`, 'g'),
-            '$1'
-        );
-
-        const contentWithReplacements = this.#applyReplacements({definitions, text: content, escapeHtml: true});
-        const subjectWithReplacements = this.#applyReplacements({definitions, text: subject, escapeHtml: false});
-
-        // Resolve relative links (e.g. #/portal/signup) to absolute URLs using the site URL
-        const contentWithAbsoluteLinks = await linkReplacer.replace(contentWithReplacements, (url) => {
-            return url;
-        }, {base: siteSettings.url});
-
+        content = content.replace(CODE_WRAPPED_TOKEN_REGEX, '$1');
+        // A token with a fallback gets its own placeholder, whose value applies the fallback.
+        const getters = new Map();
+        for (const [id, getValue] of Object.entries(MEMBER_VALUES)) {
+            getters.set(id, (recipient) => getValue(recipient) || '');
+        }
+        getters.set('step_id', (recipient) => recipient.automationRunStepId || '');
+        if (getUnsubscribeUrl) {
+            getters.set('unsubscribe_url', (recipient) => getUnsubscribeUrl(recipient.member.uuid));
+        }
+        const fallbackIds = new Map();
+        const placeholderFor = (property, fallback) => {
+            if (!fallback) {
+                return property;
+            }
+            const key = JSON.stringify([property, fallback]);
+            let id = fallbackIds.get(key);
+            if (!id) {
+                id = `${property}_${fallbackIds.size + 2}`;
+                fallbackIds.set(key, id);
+                getters.set(id, (recipient) => MEMBER_VALUES[property](recipient) || fallback);
+            }
+            return id;
+        };
+        const contentWithPlaceholders = this.#resolveTokens({
+            text: content,
+            siteSettings,
+            placeholderFor,
+            escapeHtml: true,
+        });
+        const subjectWithPlaceholders = this.#resolveTokens({
+            text: subject,
+            siteSettings,
+            placeholderFor,
+        });
+        // Resolve relative links, including Ghost Portal routes such as #/portal/signup,
+        // while preserving document-local anchors such as #section.
+        const contentWithAbsoluteLinks = await (0, link_replacer_1.replace)(contentWithPlaceholders, async (url, originalPath) => {
+            const isDocumentAnchor = originalPath.startsWith('#') && !originalPath.startsWith('#/');
+            if (isDocumentAnchor) {
+                return originalPath;
+            }
+            // A whole-href placeholder stays as written, as in newsletters: its value is only known
+            // per recipient, so neither the site URL nor tracking can be added to it here.
+            if (/^%%\{\w+\}%%$/.test(originalPath)) {
+                return originalPath;
+            }
+            // Parsing percent-encodes placeholders in the path (`%%{uuid}%%` becomes `%%%7Buuid%7D%%`).
+            const urlWithPlaceholders = url.toString().replace(/%%%7B(\w+)%7D%%/gi, '%%{$1}%%');
+            const isTrackable = ['http:', 'https:'].includes(url.protocol);
+            // The redirect fills in only %%{uuid}%% (from ?m=), so a link with any other member
+            // placeholder can't share one redirect across recipients and stays untracked.
+            const hasOtherPlaceholders = [...urlWithPlaceholders.matchAll(PLACEHOLDER_REGEX)].some(([, id]) => id !== 'uuid');
+            if (trackClicks && automationActionRevisionId && isTrackable && !hasOtherPlaceholders) {
+                const trackedUrl = await this.#linkTracking.addAutomationTrackingToUrl(url, automationActionRevisionId, STEP_ID_MARKER, UUID_MARKER);
+                return trackedUrl
+                    .toString()
+                    .replace(UUID_PARAM_REGEX, '$1m=%%{uuid}%%')
+                    .replace(STEP_ID_PARAM_REGEX, '$1step=%%{step_id}%%');
+            }
+            return urlWithPlaceholders;
+        }, { base: siteSettings.url });
         const managePreferencesUrl = new URL('#/portal/account/newsletters', siteSettings.url).href;
         const year = new Date().getFullYear();
         const headerImage = designSettings.header_image || null;
@@ -170,11 +229,10 @@ class MemberWelcomeEmailRenderer {
         const showHeaderTitle = designSettings.show_header_title !== false;
         const showBadge = designSettings.show_badge !== false;
         const bodyFontCategory = designSettings.body_font_category === 'serif' ? 'serif' : 'sans_serif';
-
         const html = this.#wrapperTemplate({
             content: contentWithAbsoluteLinks,
-            emailTitle: subjectWithReplacements,
-            subject: subjectWithReplacements,
+            emailTitle: subjectWithPlaceholders,
+            subject: subjectWithPlaceholders,
             footerContent: designSettings.footer_content || null,
             hasHeaderContent: Boolean(headerImage || showHeaderIcon || showHeaderTitle),
             headerImage,
@@ -187,38 +245,67 @@ class MemberWelcomeEmailRenderer {
                 title: siteSettings.title,
                 url: siteSettings.url,
                 locale: siteSettings.locale || 'en',
-                direction: (this.#dir && this.#dir(siteSettings.locale || 'en')) || 'ltr'
+                direction: (this.#dir && this.#dir(siteSettings.locale || 'en')) || 'ltr',
             },
             siteTitle: siteSettings.title,
             siteUrl: siteSettings.url,
             managePreferencesUrl,
-            unsubscribeUrl: unsubscribeUrl || null,
+            unsubscribeUrl: getUnsubscribeUrl ? '%%{unsubscribe_url}%%' : null,
             year,
-            ctaBgColors: [
-                'grey',
-                'blue',
-                'green',
-                'yellow',
-                'red',
-                'pink',
-                'purple',
-                'white'
-            ],
+            ctaBgColors: ['grey', 'blue', 'green', 'yellow', 'red', 'pink', 'purple', 'white'],
             ...design,
             classes: {
                 container: 'container',
-                content: bodyFontCategory !== 'serif' ? 'post-content-sans-serif' : 'post-content'
-            }
+                content: bodyFontCategory !== 'serif' ? 'post-content-sans-serif' : 'post-content',
+            },
         });
-
-        const {html: inlinedHtml, plaintext: text} = finalize(html);
-
+        const { html: inlinedHtml, plaintext: text } = (0, finalize_1.finalize)(html);
+        const usedIds = new Set([...`${inlinedHtml}${subjectWithPlaceholders}`.matchAll(PLACEHOLDER_REGEX)].map(([, id]) => id));
+        const replacementDefinitions = [...getters]
+            .filter(([id]) => usedIds.has(id))
+            .map(([id, getValue]) => ({
+            id,
+            token: new RegExp(`%%\\{${id}\\}%%`, 'g'),
+            getValue,
+            trusted: TRUSTED_IDS.has(id),
+        }));
+        if (getUnsubscribeUrl) {
+            replacementDefinitions.push({
+                id: 'list_unsubscribe',
+                token: /%%\{list_unsubscribe\}%%/g,
+                getValue: (recipient) => getUnsubscribeUrl(recipient.member.uuid),
+                trusted: true,
+            });
+        }
         return {
             html: inlinedHtml,
             text,
-            subject: subjectWithReplacements
+            subject: subjectWithPlaceholders,
+            replacementDefinitions,
+        };
+    }
+    /**
+     * Fills in a rendered template's placeholders for one recipient, as Mailgun does with
+     * recipient variables: one pass over each string, so an inserted value is never scanned
+     * again. Values that aren't trusted are HTML-escaped in the HTML body only, with Handlebars'
+     * escapeExpression, as newsletters escape their `_html` recipient variables.
+     */
+    personalize({ html, text, subject, replacementDefinitions }, recipient) {
+        const values = new Map();
+        for (const definition of replacementDefinitions) {
+            const value = definition.getValue(recipient);
+            values.set(definition.id, {
+                value,
+                htmlValue: definition.trusted ? value : this.Handlebars.Utils.escapeExpression(value),
+            });
+        }
+        const fill = (str, key) => str.replace(PLACEHOLDER_REGEX, (match, id) => values.get(id)?.[key] ?? match);
+        return {
+            html: fill(html, 'htmlValue'),
+            text: fill(text, 'value'),
+            subject: fill(subject, 'value'),
+            listUnsubscribe: values.get('list_unsubscribe')?.value,
         };
     }
 }
-
-module.exports = MemberWelcomeEmailRenderer;
+exports.MemberWelcomeEmailRenderer = MemberWelcomeEmailRenderer;

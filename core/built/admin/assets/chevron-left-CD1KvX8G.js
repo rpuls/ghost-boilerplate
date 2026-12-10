@@ -1,0 +1,2 @@
+(function(){try{var e=typeof globalThis<`u`?globalThis:typeof window<`u`?window:typeof global<`u`?global:typeof self<`u`?self:{},t=new e.Error().stack;t&&(e._sentryDebugIds=e._sentryDebugIds||{},e._sentryDebugIds[t]=`53d21aa3-501a-4b8b-96e8-d78044564990`,e._sentryDebugIdIdentifier=`sentry-dbid-53d21aa3-501a-4b8b-96e8-d78044564990`)}catch{}})();import{c as e}from"./button-B4d9nAPn.js";var t=e(`chevron-left`,[[`path`,{d:`m15 18-6-6 6-6`,key:`1wnfg3`}]]);export{t};
+//# debugId=53d21aa3-501a-4b8b-96e8-d78044564990

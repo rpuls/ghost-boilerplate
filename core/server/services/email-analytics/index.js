@@ -1,140 +1,175 @@
 "use strict";
-var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
-    if (k2 === undefined) k2 = k;
-    var desc = Object.getOwnPropertyDescriptor(m, k);
-    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
-      desc = { enumerable: true, get: function() { return m[k]; } };
-    }
-    Object.defineProperty(o, k2, desc);
-}) : (function(o, m, k, k2) {
-    if (k2 === undefined) k2 = k;
-    o[k2] = m[k];
-}));
-var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
-    Object.defineProperty(o, "default", { enumerable: true, value: v });
-}) : function(o, v) {
-    o["default"] = v;
-});
-var __importStar = (this && this.__importStar) || (function () {
-    var ownKeys = function(o) {
-        ownKeys = Object.getOwnPropertyNames || function (o) {
-            var ar = [];
-            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
-            return ar;
-        };
-        return ownKeys(o);
-    };
-    return function (mod) {
-        if (mod && mod.__esModule) return mod;
-        var result = {};
-        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
-        __setModuleDefault(result, mod);
-        return result;
-    };
-})();
 var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.init = exports.automations = exports.newsletters = void 0;
-// @ts-expect-error This module lacks type definitions.
-const email_analytics_service_wrapper_1 = __importDefault(require("./email-analytics-service-wrapper"));
-const config_1 = __importDefault(require("../../../shared/config"));
+exports.init = void 0;
+exports.getNewsletters = getNewsletters;
+exports.getAutomations = getAutomations;
+exports.getGifts = getGifts;
+const strict_1 = __importDefault(require("node:assert/strict"));
+const email_analytics_service_wrapper_1 = require("./email-analytics-service-wrapper");
 // @ts-expect-error This module lacks type definitions.
 const newsletter_email_analytics_batch_processor_1 = require("./newsletter-email-analytics-batch-processor");
+// @ts-expect-error This module lacks type definitions.
+const newsletter_email_analytics_batch_processor_2 = require("./newsletter-email-analytics-batch-processor");
 // @ts-expect-error This module lacks type definitions.
 const newsletter_email_event_storage_1 = __importDefault(require("../email-service/newsletter-email-event-storage"));
 // @ts-expect-error This module lacks type definitions.
 const email_event_processor_1 = __importDefault(require("../email-service/email-event-processor"));
-// @ts-expect-error This module lacks type definitions.
-const db_1 = __importDefault(require("../../data/db"));
-const members_1 = __importDefault(require("../members"));
-// @ts-expect-error This module lacks type definitions.
-const email_suppression_list_1 = __importDefault(require("../email-suppression-list"));
-// @ts-expect-error This module lacks type definitions.
-const models_1 = require("../../models");
-// @ts-expect-error This module lacks type definitions.
-const domain_events_1 = __importDefault(require("@tryghost/domain-events"));
-// @ts-expect-error This module lacks type definitions.
-const prometheus_client_1 = __importDefault(require("../../../shared/prometheus-client"));
-// @ts-expect-error This module lacks type definitions.
-const queries_1 = __importDefault(require("./lib/queries"));
-const start_email_analytics_job_event_1 = require("./events/start-email-analytics-job-event");
-const start_automation_email_analytics_job_event_1 = require("./events/start-automation-email-analytics-job-event");
+const queries_1 = require("./lib/queries");
 const constants_1 = require("../member-welcome-emails/constants");
-const automationsApi = __importStar(require("../automations/automations-api"));
 const automation_email_analytics_batch_processor_1 = require("./automation-email-analytics-batch-processor");
-exports.newsletters = new email_analytics_service_wrapper_1.default({
-    logName: 'newsletters'
-});
-exports.automations = new email_analytics_service_wrapper_1.default({
-    logName: 'automations',
-});
-const init = () => {
+const gift_email_analytics_batch_processor_1 = require("./gift-email-analytics-batch-processor");
+const constants_2 = require("../gifts/constants");
+const email_analytics_fetch_latest_job_1 = __importDefault(require("./jobs/email-analytics-fetch-latest-job"));
+const email_analytics_automation_fetch_latest_job_1 = __importDefault(require("./jobs/email-analytics-automation-fetch-latest-job"));
+const email_analytics_gift_fetch_latest_job_1 = __importDefault(require("./jobs/email-analytics-gift-fetch-latest-job"));
+let newsletters;
+let automations;
+let gifts;
+function getNewsletters() {
+    (0, strict_1.default)(newsletters, 'Newsletter email analytics should be initialized');
+    return newsletters;
+}
+function getAutomations() {
+    (0, strict_1.default)(automations, 'Automation email analytics should be initialized');
+    return automations;
+}
+function getGifts() {
+    (0, strict_1.default)(gifts, 'Gift email analytics should be initialized');
+    return gifts;
+}
+function registerShutdownTasks(ghostServer) {
+    if (!ghostServer) {
+        return;
+    }
+    for (const [name, wrapper] of [
+        ['newsletters', newsletters],
+        ['automations', automations],
+        ['gifts', gifts],
+    ]) {
+        ghostServer.registerPreStopTask(() => wrapper?.onPreStop(), `Email analytics: ${name} (stop fetching)`);
+    }
+}
+const init = ({ automationsApi, config, db, domainEvents, emailSuppressionList, ghostServer, giftDeliveryService, membersRepository, models: { Email, EmailRecipientFailure, EmailSpamComplaintEvent }, metrics, prometheusClient, settingsCache, }) => {
+    if (newsletters) {
+        // An in-process restart (test harness) keeps these instances but boots a
+        // new server, whose stop must signal them and whose start re-arms them.
+        for (const wrapper of [newsletters, automations, gifts]) {
+            wrapper?.onStart();
+        }
+        registerShutdownTasks(ghostServer);
+        return;
+    }
+    const queries = new queries_1.Queries(db.knex);
     const newsletterEmailEventProcessor = new email_event_processor_1.default({
-        domainEvents: domain_events_1.default,
-        db: db_1.default,
+        domainEvents,
+        db,
         eventStorage: new newsletter_email_event_storage_1.default({
-            db: db_1.default,
-            membersRepository: members_1.default.api.members,
+            config,
+            db,
+            membersRepository,
             models: {
-                Email: models_1.Email,
-                EmailRecipientFailure: models_1.EmailRecipientFailure,
-                EmailSpamComplaintEvent: models_1.EmailSpamComplaintEvent
+                Email,
+                EmailRecipientFailure,
+                EmailSpamComplaintEvent,
             },
-            emailSuppressionList: email_suppression_list_1.default,
-            prometheusClient: prometheus_client_1.default
+            emailSuppressionList,
+            prometheusClient,
         }),
-        prometheusClient: prometheus_client_1.default
+        prometheusClient,
     });
     const newsletterMailgunTags = ['bulk-email'];
-    if (config_1.default.get('bulkEmail:mailgun:tag')) {
-        newsletterMailgunTags.push(config_1.default.get('bulkEmail:mailgun:tag'));
+    const automationMailgunTags = [constants_1.AUTOMATION_EMAIL_TAG];
+    const giftMailgunTags = [constants_2.GIFT_DELIVERY_EMAIL_TAG];
+    const mailgunTagFromConfig = config.get('bulkEmail:mailgun:tag');
+    if (mailgunTagFromConfig) {
+        newsletterMailgunTags.push(mailgunTagFromConfig);
+        automationMailgunTags.push(mailgunTagFromConfig);
+        giftMailgunTags.push(mailgunTagFromConfig);
     }
-    exports.newsletters.init({
-        event: start_email_analytics_job_event_1.StartEmailAnalyticsJobEvent,
+    prometheusClient?.registerCounter({
+        name: newsletter_email_analytics_batch_processor_1.AGGREGATE_MEMBER_STATS_METRIC_NAME,
+        help: 'Count of member stats aggregations',
+    });
+    newsletters = new email_analytics_service_wrapper_1.EmailAnalyticsServiceWrapper({
+        logName: 'newsletters',
+        jobType: email_analytics_fetch_latest_job_1.default.type,
+        config,
+        queries,
         mailgunTags: newsletterMailgunTags,
         jobNames: {
             latestNonOpened: 'email-analytics-latest-others',
             missing: 'email-analytics-missing',
             latestOpened: 'email-analytics-latest-opened',
-            scheduled: 'email-analytics-scheduled'
+            scheduled: 'email-analytics-scheduled',
         },
         cursorSeed: {
             tableName: 'email_recipients',
             eventColumns: {
                 delivered: 'delivered_at',
                 opened: 'opened_at',
-                failed: 'failed_at'
-            }
+                failed: 'failed_at',
+            },
         },
-        prometheusClient: prometheus_client_1.default,
-        createEventProcessor: () => (new newsletter_email_analytics_batch_processor_1.NewsletterEmailAnalyticsBatchProcessor({
-            config: config_1.default,
+        metrics,
+        settingsCache,
+        createEventProcessor: () => new newsletter_email_analytics_batch_processor_2.NewsletterEmailAnalyticsBatchProcessor({
+            config,
             emailEventProcessor: newsletterEmailEventProcessor,
-            prometheusClient: prometheus_client_1.default,
-            queries: queries_1.default
-        }))
+            prometheusClient,
+            queries,
+        }),
     });
-    exports.automations.init({
-        event: start_automation_email_analytics_job_event_1.StartAutomationEmailAnalyticsJobEvent,
-        mailgunTags: [constants_1.AUTOMATION_EMAIL_TAG],
+    automations = new email_analytics_service_wrapper_1.EmailAnalyticsServiceWrapper({
+        logName: 'automations',
+        jobType: email_analytics_automation_fetch_latest_job_1.default.type,
+        config,
+        queries,
+        mailgunTags: automationMailgunTags,
         jobNames: {
             latestNonOpened: 'email-analytics-automation-latest-others',
             missing: 'email-analytics-automation-missing',
             latestOpened: 'email-analytics-automation-latest-opened',
-            scheduled: 'email-analytics-automation-scheduled'
+            scheduled: 'email-analytics-automation-scheduled',
         },
         cursorSeed: {
             tableName: 'automated_email_recipients',
             eventColumns: {
                 delivered: 'delivered_at',
-                opened: 'opened_at'
-            }
+                opened: 'opened_at',
+            },
         },
-        createEventProcessor: () => (new automation_email_analytics_batch_processor_1.AutomationEmailAnalyticsBatchProcessor({
-            automationsApi
-        }))
+        metrics,
+        settingsCache,
+        createEventProcessor: () => new automation_email_analytics_batch_processor_1.AutomationEmailAnalyticsBatchProcessor({
+            automationsApi,
+        }),
     });
+    gifts = new email_analytics_service_wrapper_1.EmailAnalyticsServiceWrapper({
+        logName: 'gifts',
+        jobType: email_analytics_gift_fetch_latest_job_1.default.type,
+        config,
+        queries,
+        mailgunTags: giftMailgunTags,
+        jobNames: {
+            latestNonOpened: 'email-analytics-gifts-latest-others',
+            missing: 'email-analytics-gifts-missing',
+            latestOpened: 'email-analytics-gifts-latest-opened',
+            scheduled: 'email-analytics-gifts-scheduled',
+        },
+        cursorSeed: {
+            tableName: 'gift_deliveries',
+            eventColumns: {
+                delivered: 'outcome_at',
+                failed: 'outcome_at',
+            },
+        },
+        metrics,
+        settingsCache,
+        createEventProcessor: () => new gift_email_analytics_batch_processor_1.GiftEmailAnalyticsBatchProcessor({ giftDeliveryService }),
+    });
+    registerShutdownTasks(ghostServer);
 };
 exports.init = init;

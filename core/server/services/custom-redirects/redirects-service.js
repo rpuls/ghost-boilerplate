@@ -40,18 +40,18 @@ exports.RedirectsService = void 0;
 const logging_1 = __importDefault(require("@tryghost/logging"));
 const tpl_1 = __importDefault(require("@tryghost/tpl"));
 const errors = __importStar(require("@tryghost/errors"));
-const dynamic_redirect_manager_1 = __importDefault(require("../lib/dynamic-redirect-manager"));
+const dynamic_redirect_manager_1 = __importDefault(require("../../web/shared/dynamic-redirect-manager"));
 const errify_1 = require("../../../shared/errify");
 const messages = {
     redirectsRegister: 'Could not register custom redirects.',
-    redirectsHelp: 'https://ghost.org/docs/themes/routing/#redirects',
+    redirectsHelp: 'https://docs.ghost.org/themes/routing/#redirects',
     skippedInvalidRedirect: 'Skipped invalid redirect: {context}',
     rejectedRedirect: 'Could not register redirect: {from} -> {to}',
-    allRedirectsSkipped: 'None of the {total} redirect(s) in the store could be activated. Check the logged errors above.'
+    allRedirectsSkipped: 'None of the {total} redirect(s) in the store could be activated. Check the logged errors above.',
 };
 const defaultCreateDryRunManager = () => new dynamic_redirect_manager_1.default({
     permanentMaxAge: 0,
-    getSubdirectoryURL: (pathname) => pathname
+    getSubdirectoryURL: (pathname) => pathname,
 });
 /**
  * Splits storage from activation so the in-memory router can be
@@ -63,7 +63,7 @@ class RedirectsService {
     redirectManager;
     validate;
     createDryRunManager;
-    constructor({ store, redirectManager, validate, createDryRunManager = defaultCreateDryRunManager }) {
+    constructor({ store, redirectManager, validate, createDryRunManager = defaultCreateDryRunManager, }) {
         this.store = store;
         this.redirectManager = redirectManager;
         this.validate = validate;
@@ -99,7 +99,7 @@ class RedirectsService {
             let id;
             try {
                 id = dryRun.addRedirect(redirect.from, redirect.to, {
-                    permanent: redirect.permanent
+                    permanent: redirect.permanent,
                 });
             }
             catch (err) {
@@ -129,7 +129,7 @@ class RedirectsService {
                     this.validate([redirect]);
                 }
                 const id = this.redirectManager.addRedirect(redirect.from, redirect.to, {
-                    permanent: redirect.permanent
+                    permanent: redirect.permanent,
                 });
                 if (id === null) {
                     throw this._buildRejectedError(redirect);
@@ -143,14 +143,14 @@ class RedirectsService {
                 const err = (0, errify_1.errify)(rawError);
                 logging_1.default.error(new errors.IncorrectUsageError({
                     message: (0, tpl_1.default)(messages.skippedInvalidRedirect, { context: err.message }),
-                    err
+                    err,
                 }));
             }
         }
         if (!failFast && redirects.length > 0 && loaded === 0) {
             logging_1.default.error(new errors.IncorrectUsageError({
                 message: (0, tpl_1.default)(messages.allRedirectsSkipped, { total: redirects.length }),
-                help: (0, tpl_1.default)(messages.redirectsHelp)
+                help: (0, tpl_1.default)(messages.redirectsHelp),
             }));
         }
     }
@@ -158,10 +158,10 @@ class RedirectsService {
         return new errors.ValidationError({
             message: (0, tpl_1.default)(messages.rejectedRedirect, {
                 from: redirect.from,
-                to: redirect.to
+                to: redirect.to,
             }),
             help: (0, tpl_1.default)(messages.redirectsHelp),
-            ...(cause !== undefined ? { err: (0, errify_1.errify)(cause) } : {})
+            ...(cause !== undefined ? { err: (0, errify_1.errify)(cause) } : {}),
         });
     }
     async getAll() {
@@ -185,7 +185,7 @@ class RedirectsService {
                     message: (0, tpl_1.default)(messages.redirectsRegister),
                     context: err.message,
                     help: (0, tpl_1.default)(messages.redirectsHelp),
-                    err
+                    err,
                 }));
             }
         }

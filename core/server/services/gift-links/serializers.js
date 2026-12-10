@@ -6,15 +6,17 @@ const case_keys_1 = require("../../lib/case-keys");
 const models_1 = require("./models");
 const GiftLinkResource = zod_1.z.object({
     token: zod_1.z.string(),
-    created_at: zod_1.z.date()
+    created_at: zod_1.z.date(),
 });
 const GiftLinksResponse = zod_1.z.object({ gift_links: zod_1.z.array(GiftLinkResource) });
 const RevokeAllResponse = zod_1.z.object({ meta: zod_1.z.object({ count: zod_1.z.number() }) });
-exports.toGiftLinksResponse = zod_1.z.array(models_1.GiftLink)
+exports.toGiftLinksResponse = zod_1.z
+    .array(models_1.GiftLink)
     .transform((links) => ({
-    gift_links: links.map(link => (0, case_keys_1.snakeKeys)(link))
+    gift_links: links.map((link) => (0, case_keys_1.snakeKeys)(link)),
 }))
     .pipe(GiftLinksResponse);
-exports.toRevokeAllResponse = zod_1.z.object({ count: zod_1.z.number() })
+exports.toRevokeAllResponse = zod_1.z
+    .object({ count: zod_1.z.number() })
     .transform((data) => ({ meta: { count: data.count } }))
     .pipe(RevokeAllResponse);

@@ -1,3 +1,6 @@
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.styles = void 0;
 /* Default CSS Styles for helpers which are appended in theme via ghost_head */
 const contentHelper = `.gh-post-upgrade-cta-content,
 .gh-post-upgrade-cta {
@@ -63,7 +66,5 @@ const contentHelper = `.gh-post-upgrade-cta-content,
 .gh-post-upgrade-cta a.gh-btn:hover {
     opacity: 0.92;
 }`;
-
 const styles = contentHelper;
-
-module.exports = styles;
+exports.styles = styles;

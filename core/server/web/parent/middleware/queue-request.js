@@ -1,65 +1,107 @@
-const errors = require('@tryghost/errors');
-const logging = require('@tryghost/logging');
-const path = require('node:path');
-const expressQueue = require('express-queue');
-
-const debug = (message) => {
-    logging.debug(`[queue-request] ${message}`);
+"use strict";
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
 };
-
-module.exports = function queueRequest(
-    config,
-    queueFactory = expressQueue
-) {
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.queueRequest = queueRequest;
+const node_path_1 = __importDefault(require("node:path"));
+const errors_1 = __importDefault(require("@tryghost/errors"));
+const logging_1 = __importDefault(require("@tryghost/logging"));
+const debug = (message) => {
+    logging_1.default.debug(`[queue-request] ${message}`);
+};
+/**
+ * Limits how many dynamic requests are processed at once, holding the rest in
+ * a FIFO queue.
+ *
+ * A slot is released when the response is ended or the connection closes,
+ * whichever happens first, so a handler that never ends its response cannot
+ * hold a slot forever. Work abandoned by a disconnected client may keep running
+ * after its slot has been handed on.
+ */
+function queueRequest(config) {
     if (config.concurrencyLimit === undefined) {
-        throw new errors.IncorrectUsageError({
-            message: 'concurrencyLimit must be defined when using queueRequest middleware'
+        throw new errors_1.default.IncorrectUsageError({
+            message: 'concurrencyLimit must be defined when using queueRequest middleware',
         });
     }
-
-    debug(`Initialising queueRequest middleware with config: ${JSON.stringify(config)}`);
-
-    // @see https://github.com/alykoshin/express-queue#usage
-    const queue = queueFactory({
-        activeLimit: config.concurrencyLimit,
-        queuedLimit: -1 // Do not limit the number of queued requests
-    });
-
-    /**
-     * Available events:
-     * - queue - when a request is queued
-     * - dequeue - when a request is dequeued
-     * - process - when a request is being processed
-     * - reject - when a request is rejected
-     * - cancel - when a request is cancelled
-     * - complete - when a request has completed
-     *
-     * @see https://github.com/search?q=repo:alykoshin/mini-queue%20job._toState&type=code
-     */
-    queue.queue.on('queue', (job) => {
-        debug(`Request queued: ${job.data.req.path}`);
-    });
-
-    queue.queue.on('complete', (job) => {
-        debug(`Request completed: ${job.data.req.path}`);
-    });
-
-    /**
-     * @param {import('express').Request} req
-     * @param {import('express').Response} res
-     * @param {import('express').NextFunction} next
-     */
+    const concurrencyLimit = config.concurrencyLimit;
+    if (!Number.isInteger(concurrencyLimit) || concurrencyLimit <= 0) {
+        throw new errors_1.default.IncorrectUsageError({
+            message: 'concurrencyLimit must be a positive integer',
+        });
+    }
+    // Set iterates in insertion order and deletes in O(1), so cancelling a deep queue stays cheap
+    const queue = new Set();
+    let activeCount = 0;
+    let drainScheduled = false;
+    function start({ req, res, next, queuedAt }) {
+        activeCount += 1;
+        req.extra = { ...req.extra, queueWaitMs: Date.now() - queuedAt };
+        let released = false;
+        const release = () => {
+            if (released) {
+                return;
+            }
+            released = true;
+            activeCount -= 1;
+            debug(`Request completed: ${req.path}`);
+            scheduleStartNext();
+        };
+        const end = res.end;
+        res.end = function (...args) {
+            res.end = end;
+            release();
+            return end.apply(this, args);
+        };
+        res.once('close', release);
+        next();
+    }
+    // Deferred and bounded so handlers that respond synchronously neither grow the
+    // stack per queued request nor drain a deep backlog without yielding to I/O
+    function scheduleStartNext() {
+        if (drainScheduled) {
+            return;
+        }
+        drainScheduled = true;
+        setImmediate(() => {
+            drainScheduled = false;
+            startNext();
+        });
+    }
+    function startNext() {
+        const availableSlots = concurrencyLimit - activeCount;
+        for (let started = 0; started < availableSlots && queue.size > 0; started += 1) {
+            const [entry] = queue;
+            queue.delete(entry);
+            entry.res.removeListener('close', entry.cancel);
+            start(entry);
+        }
+    }
     return function queueRequestMw(req, res, next) {
-        req.queueDepth = queue.queue.getLength();
-
+        req.queueDepth = queue.size;
         // Do not queue requests for static assets - We assume that any path
         // with a file extension is a static asset
-        if (path.extname(req.path)) {
+        if (node_path_1.default.extname(req.path)) {
             debug(`Request for assumed static asset skipping queue: ${req.path}`);
-
             return next();
         }
-
-        return queue(req, res, next);
+        const entry = {
+            req,
+            res,
+            next,
+            queuedAt: Date.now(),
+            cancel: () => {
+                queue.delete(entry);
+                debug(`Request cancelled while queued: ${req.path}`);
+            },
+        };
+        // an empty-queue check keeps arrivals behind requests awaiting a deferred start
+        if (activeCount < concurrencyLimit && queue.size === 0) {
+            return start(entry);
+        }
+        debug(`Request queued: ${req.path}`);
+        queue.add(entry);
+        res.once('close', entry.cancel);
     };
-};
+}

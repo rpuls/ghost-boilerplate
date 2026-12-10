@@ -16,9 +16,8 @@ let overrides = {};
  * booleans, so a shallow copy fully isolates).
  */
 function replace(next) {
-    overrides = (next && typeof next === 'object' && !Array.isArray(next))
-        ? { ...next }
-        : {};
+    overrides =
+        next && typeof next === 'object' && !Array.isArray(next) ? { ...next } : {};
 }
 /**
  * Drop all overrides, returning to purely local flag state.

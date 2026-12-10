@@ -1,50 +1,15 @@
-module.exports = class EmailBouncedEvent {
-    /**
-     * @readonly
-     * @type {string}
-     */
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.EmailBouncedEvent = void 0;
+class EmailBouncedEvent {
     id;
-
-    /**
-     * @readonly
-     * @type {string}
-     */
     email;
-
-    /**
-     * @readonly
-     * @type {string}
-     */
     memberId;
-
-    /**
-     * @readonly
-     * @type {string}
-     */
     emailId;
-
-    /**
-     * @readonly
-     * @type {{message: string, code: number, enhancedCode: string | null}|null}
-     */
     error;
-
-    /**
-     * @readonly
-     * @type {string}
-     */
     emailRecipientId;
-
-    /**
-     * @readonly
-     * @type {Date}
-     */
     timestamp;
-
-    /**
-     * @private
-     */
-    constructor({id, email, memberId, emailId, error, emailRecipientId, timestamp}) {
+    constructor({ id, email, memberId, emailId, error, emailRecipientId, timestamp, }) {
         this.id = id;
         this.memberId = memberId;
         this.emailId = emailId;
@@ -53,11 +18,8 @@ module.exports = class EmailBouncedEvent {
         this.emailRecipientId = emailRecipientId;
         this.timestamp = timestamp;
     }
-
     static create(data) {
-        return new EmailBouncedEvent({
-            ...data,
-            timestamp: data.timestamp || new Date
-        });
+        return new EmailBouncedEvent({ ...data, timestamp: data.timestamp || new Date() });
     }
-};
+}
+exports.EmailBouncedEvent = EmailBouncedEvent;

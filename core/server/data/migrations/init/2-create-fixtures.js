@@ -1,9 +1,11 @@
-const {fixtureManager} = require('../../schema/fixtures');
-
-module.exports.config = {
-    transaction: true
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.up = exports.config = void 0;
+const fixtures_1 = require("../../schema/fixtures");
+exports.config = {
+    transaction: true,
 };
-
-module.exports.up = async function insertFixtures(options) {
-    return await fixtureManager.addAllFixtures(options);
+const up = async function insertFixtures(options) {
+    return await fixtures_1.fixtureManager.addAllFixtures(options);
 };
+exports.up = up;

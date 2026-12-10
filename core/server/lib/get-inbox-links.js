@@ -39,7 +39,7 @@ const logging_1 = __importDefault(require("@tryghost/logging"));
  * or hits an HTTP fallback.
  * [0]: https://developer.chrome.com/docs/android/intents
  */
-const getAndroidIntentUrl = (packageName, fallbackUrl) => (`intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;launchFlags=0x10000000;package=${packageName};S.browser_fallback_url=${encodeURIComponent(fallbackUrl)};end`);
+const getAndroidIntentUrl = (packageName, fallbackUrl) => `intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;launchFlags=0x10000000;package=${packageName};S.browser_fallback_url=${encodeURIComponent(fallbackUrl)};end`;
 /**
  * Helper for building a URL with a single query parameter.
  */
@@ -57,63 +57,85 @@ const PROVIDERS = [
         // that slot; Workspace accounts and signed-out users hit a 404 before
         // the `#search` fragment runs. `authuser` is Gmail's own account
         // resolver and falls through to sign-in instead of erroring.
-        getDesktopLink: ({ recipient, sender }) => (`https://mail.google.com/mail/u/0/?authuser=${encodeURIComponent(recipient)}#search/from%3A(${encodeURIComponent(sender)})+in%3Aanywhere+newer_than%3A1h`),
-        getAndroidLink: () => getAndroidIntentUrl('com.google.android.gm', 'https://mail.google.com/')
+        getDesktopLink: ({ recipient, sender }) => `https://mail.google.com/mail/u/0/?authuser=${encodeURIComponent(recipient)}#search/from%3A(${encodeURIComponent(sender)})+in%3Aanywhere+newer_than%3A1h`,
+        getAndroidLink: () => getAndroidIntentUrl('com.google.android.gm', 'https://mail.google.com/'),
     },
     {
         name: 'yahoo',
-        domains: ['yahoo.com', 'myyahoo.com', 'yahoo.co.uk', 'yahoo.fr', 'yahoo.it', 'ymail.com', 'rocketmail.com'],
+        domains: [
+            'yahoo.com',
+            'myyahoo.com',
+            'yahoo.co.uk',
+            'yahoo.fr',
+            'yahoo.it',
+            'ymail.com',
+            'rocketmail.com',
+        ],
         getDesktopLink: ({ sender }) => `https://mail.yahoo.com/d/search/keyword=from:${encodeURIComponent(sender)}`,
-        getAndroidLink: () => getAndroidIntentUrl('com.yahoo.mobile.client.android.mail', 'https://mail.yahoo.com/')
+        getAndroidLink: () => getAndroidIntentUrl('com.yahoo.mobile.client.android.mail', 'https://mail.yahoo.com/'),
     },
     {
         name: 'outlook',
-        domains: ['outlook.com', 'live.com', 'live.de', 'hotmail.com', 'hotmail.co.uk', 'hotmail.de', 'msn.com', 'passport.com', 'passport.net'],
+        domains: [
+            'outlook.com',
+            'live.com',
+            'live.de',
+            'hotmail.com',
+            'hotmail.co.uk',
+            'hotmail.de',
+            'msn.com',
+            'passport.com',
+            'passport.net',
+        ],
         getDesktopLink: ({ recipient }) => buildUrl('https://outlook.live.com/mail/', 'login_hint', recipient),
-        getAndroidLink: () => getAndroidIntentUrl('com.microsoft.office.outlook', 'https://outlook.live.com/')
+        getAndroidLink: () => getAndroidIntentUrl('com.microsoft.office.outlook', 'https://outlook.live.com/'),
     },
     {
         name: 'proton',
         domains: ['proton.me', 'pm.me', 'protonmail.com', 'protonmail.ch'],
         getDesktopLink: ({ sender }) => `https://mail.proton.me/u/0/all-mail#from=${encodeURIComponent(sender)}`,
-        getAndroidLink: () => getAndroidIntentUrl('ch.protonmail.android', 'https://mail.proton.me/')
+        getAndroidLink: () => getAndroidIntentUrl('ch.protonmail.android', 'https://mail.proton.me/'),
     },
     {
         name: 'icloud',
         domains: ['icloud.com', 'me.com', 'mac.com'],
         getDesktopLink: () => 'https://www.icloud.com/mail',
-        getAndroidLink: () => 'https://www.icloud.com/mail'
+        getAndroidLink: () => 'https://www.icloud.com/mail',
     },
     {
         name: 'hey',
         domains: ['hey.com'],
         getDesktopLink: () => 'https://app.hey.com/topics/everything',
-        getAndroidLink: () => getAndroidIntentUrl('com.basecamp.hey', 'https://app.hey.com/')
+        getAndroidLink: () => getAndroidIntentUrl('com.basecamp.hey', 'https://app.hey.com/'),
     },
     {
         name: 'aol',
         domains: ['aol.com'],
         getDesktopLink: ({ sender }) => `https://mail.aol.com/d/search/keyword=from:${encodeURIComponent(sender)}`,
-        getAndroidLink: () => getAndroidIntentUrl('com.aol.mobile.aolapp', 'https://mail.aol.com/')
+        getAndroidLink: () => getAndroidIntentUrl('com.aol.mobile.aolapp', 'https://mail.aol.com/'),
     },
     {
         name: 'mailru',
         domains: ['mail.ru'],
         getDesktopLink: ({ sender }) => buildUrl('https://e.mail.ru/search/', 'q_from', sender),
-        getAndroidLink: () => getAndroidIntentUrl('ru.mail.mailapp', 'https://e.mail.ru/')
+        getAndroidLink: () => getAndroidIntentUrl('ru.mail.mailapp', 'https://e.mail.ru/'),
     },
     {
         name: 'feedbin',
         domains: ['feedb.in'],
         getDesktopLink: () => 'https://feedbin.com/',
-        getAndroidLink: () => 'https://feedbin.com/'
+        getAndroidLink: () => 'https://feedbin.com/',
     },
-    ...(process.env.NODE_ENV === 'development' ? [{
-            name: 'dev-mailpit',
-            domains: ['example.com'],
-            getDesktopLink: () => 'http://localhost:8025',
-            getAndroidLink: () => 'http://localhost:8025'
-        }] : [])
+    ...(process.env.NODE_ENV === 'development'
+        ? [
+            {
+                name: 'dev-mailpit',
+                domains: ['example.com'],
+                getDesktopLink: () => 'http://localhost:8025',
+                getAndroidLink: () => 'http://localhost:8025',
+            },
+        ]
+        : []),
 ];
 const PROVIDER_BY_DOMAIN = new Map();
 for (const provider of PROVIDERS) {
@@ -121,9 +143,9 @@ for (const provider of PROVIDERS) {
         PROVIDER_BY_DOMAIN.set(domain, provider);
     }
 }
-const getErrorCode = (err) => (err && typeof err === 'object' && 'code' in err && typeof err.code === 'string'
+const getErrorCode = (err) => err && typeof err === 'object' && 'code' in err && typeof err.code === 'string'
     ? err.code
-    : undefined);
+    : undefined;
 /**
  * Grab the MX records for a domain.
  *
@@ -222,7 +244,7 @@ const getInboxLinks = async (options) => {
     return {
         android: provider.getAndroidLink(options),
         desktop: provider.getDesktopLink(options),
-        provider: provider.name
+        provider: provider.name,
     };
 };
 exports.getInboxLinks = getInboxLinks;

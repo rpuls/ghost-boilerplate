@@ -1,6 +1,7 @@
-const {createNonTransactionalMigration} = require('../../utils');
-const {addIndex, dropIndex} = require('../../../schema/commands');
-
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+const utils_1 = require("../../utils");
+const commands_1 = require("../../../schema/commands");
 // Indexes for the admin "all comments" moderation page (getAdminAllComments).
 // The query orders by created_at and emits count.replies / count.direct_replies
 // as per-row correlated subqueries; without these indexes each subquery
@@ -19,19 +20,16 @@ const {addIndex, dropIndex} = require('../../../schema/commands');
 // down() has to recreate the single-column FK indexes before dropping the
 // composites or MySQL rejects the drop with "needed in a foreign key
 // constraint".
-module.exports = createNonTransactionalMigration(
-    async function up(knex) {
-        await addIndex('comments', ['created_at'], knex);
-        await addIndex('comments', ['status'], knex);
-        await addIndex('comments', ['in_reply_to_id', 'status'], knex);
-        await addIndex('comments', ['parent_id', 'in_reply_to_id', 'status'], knex);
-    },
-    async function down(knex) {
-        await dropIndex('comments', ['created_at'], knex);
-        await dropIndex('comments', ['status'], knex);
-        await addIndex('comments', ['parent_id'], knex);
-        await addIndex('comments', ['in_reply_to_id'], knex);
-        await dropIndex('comments', ['in_reply_to_id', 'status'], knex);
-        await dropIndex('comments', ['parent_id', 'in_reply_to_id', 'status'], knex);
-    }
-);
+exports.default = (0, utils_1.createNonTransactionalMigration)(async function up(knex) {
+    await (0, commands_1.addIndex)('comments', ['created_at'], knex);
+    await (0, commands_1.addIndex)('comments', ['status'], knex);
+    await (0, commands_1.addIndex)('comments', ['in_reply_to_id', 'status'], knex);
+    await (0, commands_1.addIndex)('comments', ['parent_id', 'in_reply_to_id', 'status'], knex);
+}, async function down(knex) {
+    await (0, commands_1.dropIndex)('comments', ['created_at'], knex);
+    await (0, commands_1.dropIndex)('comments', ['status'], knex);
+    await (0, commands_1.addIndex)('comments', ['parent_id'], knex);
+    await (0, commands_1.addIndex)('comments', ['in_reply_to_id'], knex);
+    await (0, commands_1.dropIndex)('comments', ['in_reply_to_id', 'status'], knex);
+    await (0, commands_1.dropIndex)('comments', ['parent_id', 'in_reply_to_id', 'status'], knex);
+});

@@ -3,9 +3,8 @@
 const {StorageBase} = require('ghost-storage-base');
 const path = require('path');
 const debug = require('@tryghost/debug')('adapter');
+const logging = require('@tryghost/logging');
 const cloudinary = require('cloudinary').v2;
-const fetch = require('node-fetch');
-const plugins = require('./plugins');
 const { CloudinaryAdapterError } = require('./errors');
 
 class CloudinaryAdapter extends StorageBase {
@@ -18,7 +17,6 @@ class CloudinaryAdapter extends StorageBase {
     const fetchOptions = config.fetch || {};
 
     this.useDatedFolder = config.useDatedFolder || false;
-    this.plugins = config.plugins || {};
     this.uploaderOptions = {
       upload: uploadOptions,
       fetch: fetchOptions
@@ -26,7 +24,6 @@ class CloudinaryAdapter extends StorageBase {
 
     debug('constructor:useDatedFolder:', this.useDatedFolder);
     debug('constructor:uploaderOptions:', this.uploaderOptions);
-    debug('constructor:plugins:', this.plugins);
 
     cloudinary.config(auth);
   }
@@ -62,12 +59,6 @@ class CloudinaryAdapter extends StorageBase {
 
     debug('save:uploadOptions:', uploaderOptions);
 
-    // Retinizes images if there is any config provided
-    if (this.plugins.retinajs) {
-      const retinajs = new plugins.RetinaJS(this.uploader.bind(this), uploaderOptions, this.plugins.retinajs);
-      return retinajs.retinize(image);
-    }
-
     return this.uploader(image.path, uploaderOptions, true);
   }
 
@@ -96,9 +87,25 @@ class CloudinaryAdapter extends StorageBase {
     });
   }
 
+  // New uploads get absolute Cloudinary URLs and never reach this middleware.
+  // Images uploaded before Cloudinary was enabled keep their /content/images/
+  // URLs, so serve those from local storage as Ghost would without this adapter.
   serve() {
+    let serveLocal;
+    try {
+      const local = require('../../../../core/server/adapters/storage/LocalImagesStorage');
+      const LocalImagesStorage = local.default || local;
+      serveLocal = new LocalImagesStorage().serve();
+    } catch (err) {
+      debug('serve:local storage unavailable', err);
+      logging.warn('cloudinary-storage: images uploaded before Cloudinary was enabled cannot be served');
+    }
+
     return (req, res, next) => {
-      next();
+      if (!serveLocal) {
+        return next();
+      }
+      return serveLocal(req, res, next);
     };
   }
 

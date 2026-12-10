@@ -15,10 +15,12 @@ const urlUtils = new url_utils_1.default({
     assetBaseUrls: {
         media: config_1.default.get('urls:media'),
         files: config_1.default.get('urls:files'),
-        image: config_1.default.get('urls:image')
+        image: config_1.default.get('urls:image'),
     },
     slugs: config_1.default.get('slugs').protected,
     redirectCacheMaxAge: config_1.default.get('caching:301:maxAge'),
-    baseApiPath: BASE_API_PATH
+    baseApiPath: BASE_API_PATH,
+    // url config is static at runtime; tests that swap it unfreeze in their setup
+    frozen: true,
 });
 exports.default = urlUtils;

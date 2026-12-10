@@ -8,28 +8,28 @@ const errors_1 = __importDefault(require("@tryghost/errors"));
 const EMAIL_VALIDATIONS = [
     {
         field: 'sender_email',
-        addressType: 'from'
+        addressType: 'from',
     },
     {
         field: 'sender_reply_to',
-        addressType: 'replyTo'
-    }
+        addressType: 'replyTo',
+    },
 ];
-function validateEmailSenderFields(emailAddressService, data) {
+function validateEmailSenderFields(senderPolicy, data) {
     for (const { field, addressType } of EMAIL_VALIDATIONS) {
         const value = data[field];
         if (!value) {
             continue;
         }
-        const validated = emailAddressService.validate(value, addressType);
+        const validated = senderPolicy.validate(value, addressType);
         if (!validated.allowed) {
             throw new errors_1.default.ValidationError({
-                message: `You cannot set ${field} to ${value}`
+                message: `You cannot set ${field} to ${value}`,
             });
         }
         if (validated.verificationEmailRequired) {
             throw new errors_1.default.ValidationError({
-                message: `You cannot set ${field} to ${value} without verification`
+                message: `You cannot set ${field} to ${value} without verification`,
             });
         }
     }

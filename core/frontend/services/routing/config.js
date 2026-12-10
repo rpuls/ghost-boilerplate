@@ -8,54 +8,54 @@ exports.QUERY = {
         resource: 'tags',
         options: {
             slug: '%s',
-            visibility: 'public'
-        }
+            visibility: 'public',
+        },
     },
     author: {
         controller: 'authorsPublic',
         type: 'read',
         resource: 'authors',
         options: {
-            slug: '%s'
-        }
+            slug: '%s',
+        },
     },
     post: {
         controller: 'postsPublic',
         type: 'read',
         resource: 'posts',
         options: {
-            slug: '%s'
-        }
+            slug: '%s',
+        },
     },
     page: {
         controller: 'pagesPublic',
         type: 'read',
         resource: 'pages',
         options: {
-            slug: '%s'
-        }
+            slug: '%s',
+        },
     },
     previews: {
         controller: 'previews',
-        resource: 'previews'
+        resource: 'previews',
     },
     email: {
         controller: 'emailPost',
         resource: 'email_posts',
         options: {
-            slug: '%s'
-        }
-    }
+            slug: '%s',
+        },
+    },
 };
 exports.TAXONOMIES = {
     tag: {
-        filter: 'tags:\'%s\'+tags.visibility:public',
+        filter: "tags:'%s'+tags.visibility:public",
         editRedirect: '#/tags/:slug/',
-        resource: 'tags'
+        resource: 'tags',
     },
     author: {
-        filter: 'authors:\'%s\'',
+        filter: "authors:'%s'",
         editRedirect: '#/settings/staff/:slug/',
-        resource: 'authors'
-    }
+        resource: 'authors',
+    },
 };

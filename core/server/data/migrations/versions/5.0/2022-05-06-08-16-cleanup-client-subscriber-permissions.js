@@ -1,68 +1,61 @@
-const {combineTransactionalMigrations, createRemovePermissionMigration} = require('../../utils');
-
-const ROLES = [
-    'Admin Integration',
-    'Administrator',
-    'Author',
-    'Editor',
-    'Contributor'
-];
-
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+const utils_1 = require("../../utils");
+const ROLES = ['Admin Integration', 'Administrator', 'Author', 'Editor', 'Contributor'];
 const PERMISSIONS = [
     {
         name: 'Browse clients',
         object: 'client',
-        action: 'browse'
+        action: 'browse',
     },
     {
         name: 'Read clients',
         object: 'client',
-        action: 'read'
+        action: 'read',
     },
     {
         name: 'Edit clients',
         object: 'client',
-        action: 'edit'
+        action: 'edit',
     },
     {
         name: 'Add clients',
         object: 'client',
-        action: 'add'
+        action: 'add',
     },
     {
         name: 'Delete clients',
         object: 'client',
-        action: 'delete'
+        action: 'delete',
     },
     {
         name: 'Browse subscribers',
         object: 'subscriber',
-        action: 'browse'
+        action: 'browse',
     },
     {
         name: 'Read subscribers',
         object: 'subscriber',
-        action: 'read'
+        action: 'read',
     },
     {
         name: 'Edit subscribers',
         object: 'subscriber',
-        action: 'edit'
+        action: 'edit',
     },
     {
         name: 'Add subscribers',
         object: 'subscriber',
-        action: 'add'
+        action: 'add',
     },
     {
         name: 'Delete subscribers',
         object: 'subscriber',
-        action: 'delete'
-    }
+        action: 'delete',
+    },
 ];
-
-module.exports = combineTransactionalMigrations(...PERMISSIONS.map(p => createRemovePermissionMigration(p, ROLES)));
-
-module.exports.down = async function () {
+const migration = (0, utils_1.combineTransactionalMigrations)(...PERMISSIONS.map((p) => (0, utils_1.createRemovePermissionMigration)(p, ROLES)));
+migration.down = async function () {
     // no-op: we don't want to re-add the permissions
 };
+exports.default = migration;

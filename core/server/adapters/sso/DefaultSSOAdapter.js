@@ -13,4 +13,3 @@ class DefaultSSOAdapter extends adapter_base_sso_1.SSOBase {
     }
 }
 exports.default = DefaultSSOAdapter;
-;

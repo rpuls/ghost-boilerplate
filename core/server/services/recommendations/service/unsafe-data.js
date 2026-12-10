@@ -37,22 +37,22 @@ class UnsafeData {
         if (typeof this.data !== 'object' || this.data === null) {
             throw new errors_1.default.ValidationError({ message: `${this.field} must be an object` });
         }
-        if (!Object.prototype.hasOwnProperty.call(this.data, key)) {
+        if (!Object.hasOwn(this.data, key)) {
             return undefined;
         }
         return new UnsafeData(this.data[key], {
-            field: this.addKeyToField(key)
+            field: this.addKeyToField(key),
         });
     }
     key(key) {
         if (typeof this.data !== 'object' || this.data === null) {
             throw new errors_1.default.ValidationError({ message: `${this.field} must be an object` });
         }
-        if (!Object.prototype.hasOwnProperty.call(this.data, key)) {
+        if (!Object.hasOwn(this.data, key)) {
             throw new errors_1.default.ValidationError({ message: `${this.fieldWithKey(key)} is required` });
         }
         return new UnsafeData(this.data[key], {
-            field: this.addKeyToField(key)
+            field: this.addKeyToField(key),
         });
     }
     /**
@@ -93,7 +93,7 @@ class UnsafeData {
                 },
                 index() {
                     return d;
-                }
+                },
             };
             return d;
         }
@@ -115,12 +115,16 @@ class UnsafeData {
         if (typeof this.data === 'string') {
             const parsed = parseFloat(this.data);
             if (isNaN(parsed) || parsed.toString() !== this.data) {
-                throw new errors_1.default.ValidationError({ message: `${this.field} must be a number, got ${typeof this.data}` });
+                throw new errors_1.default.ValidationError({
+                    message: `${this.field} must be a number, got ${typeof this.data}`,
+                });
             }
             return new UnsafeData(parsed, this.context).number;
         }
         if (typeof this.data !== 'number') {
-            throw new errors_1.default.ValidationError({ message: `${this.field} must be a number, got ${typeof this.data}` });
+            throw new errors_1.default.ValidationError({
+                message: `${this.field} must be a number, got ${typeof this.data}`,
+            });
         }
         if (Number.isNaN(this.data) || !Number.isFinite(this.data)) {
             throw new errors_1.default.ValidationError({ message: `${this.field} must be a finite number` });
@@ -159,7 +163,9 @@ class UnsafeData {
     }
     enum(allowedValues) {
         if (!allowedValues.includes(this.data)) {
-            throw new errors_1.default.ValidationError({ message: `${this.field} must be one of ${allowedValues.join(', ')}` });
+            throw new errors_1.default.ValidationError({
+                message: `${this.field} must be one of ${allowedValues.join(', ')}`,
+            });
         }
         return this.data;
     }
@@ -175,7 +181,9 @@ class UnsafeData {
             throw new errors_1.default.IncorrectUsageError({ message: `index must be a positive integer` });
         }
         if (index >= arr.length) {
-            throw new errors_1.default.ValidationError({ message: `${this.field} must be an array of length ${index + 1}` });
+            throw new errors_1.default.ValidationError({
+                message: `${this.field} must be an array of length ${index + 1}`,
+            });
         }
         return arr[index];
     }

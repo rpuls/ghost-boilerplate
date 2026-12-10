@@ -1,16 +1,22 @@
-const _ = require('lodash');
-const tpl = require('@tryghost/tpl');
-const errors = require('@tryghost/errors');
-const validator = require('@tryghost/validator');
-
-const schema = require('./schema');
-
+"use strict";
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.validateSchema = validateSchema;
+const errors_1 = __importDefault(require("@tryghost/errors"));
+const tpl_1 = __importDefault(require("@tryghost/tpl"));
+const lodash_1 = __importDefault(require("lodash"));
+const validator_1 = __importDefault(require("@tryghost/validator"));
+const schema_1 = __importDefault(require("./schema"));
 const messages = {
     valueCannotBeBlank: 'Value in [{tableName}.{columnKey}] cannot be blank.',
     valueMustBeBoolean: 'Value in [{tableName}.{columnKey}] must be one of true, false, 0 or 1.',
     valueExceedsMaxLength: 'Value in [{tableName}.{columnKey}] exceeds maximum length of {maxlength} characters.',
-    valueIsNotInteger: 'Value in [{tableName}.{columnKey}] is not an integer.'
+    valueIsNotInteger: 'Value in [{tableName}.{columnKey}] is not an integer.',
+    valueDoesNotMatchPattern: 'Value in [{tableName}.{columnKey}] must match {pattern}.',
 };
+const tables = schema_1.default;
 /**
  * Validate model against schema.
  *
@@ -28,100 +34,95 @@ const messages = {
  */
 function validateSchema(tableName, model, options) {
     options = options || {};
-
-    const columns = _.keys(schema[tableName]);
+    const columns = Object.entries(tables[tableName] ?? {}).filter((entry) => !entry[0].startsWith('@@'));
     let validationErrors = [];
-
-    _.each(columns, function each(columnKey) {
+    columns.forEach(function each([columnKey, column]) {
         let message = ''; // KEEP: Validator.js only validates strings.
-        const strVal = _.toString(model.get(columnKey));
-
-        if (options.method !== 'insert' && !_.has(model.changed, columnKey)) {
+        const strVal = lodash_1.default.toString(model.get(columnKey));
+        if (options.method !== 'insert' && !lodash_1.default.has(model.changed, columnKey)) {
             return;
         }
-
         // check nullable
-        if (Object.prototype.hasOwnProperty.call(schema[tableName][columnKey], 'nullable') &&
-            schema[tableName][columnKey].nullable !== true &&
-            Object.prototype.hasOwnProperty.call(schema[tableName][columnKey], 'type') &&
-            schema[tableName][columnKey].type !== 'text' &&
-            !Object.prototype.hasOwnProperty.call(schema[tableName][columnKey], 'defaultTo')
-        ) {
-            if (validator.isEmpty(strVal)) {
-                message = tpl(messages.valueCannotBeBlank, {
-                    tableName: tableName,
-                    columnKey: columnKey
+        if (Object.hasOwn(column, 'nullable') &&
+            column.nullable !== true &&
+            column.type !== 'text' &&
+            !Object.hasOwn(column, 'defaultTo')) {
+            if (validator_1.default.isEmpty(strVal)) {
+                message = (0, tpl_1.default)(messages.valueCannotBeBlank, {
+                    tableName,
+                    columnKey,
                 });
-                validationErrors.push(new errors.ValidationError({
-                    message: message,
-                    context: tableName + '.' + columnKey
+                validationErrors.push(new errors_1.default.ValidationError({
+                    message,
+                    context: tableName + '.' + columnKey,
                 }));
             }
         }
-
         // validate boolean columns
-        if (Object.prototype.hasOwnProperty.call(schema[tableName][columnKey], 'type')
-            && schema[tableName][columnKey].type === 'boolean') {
-            if (!(validator.isBoolean(strVal) || validator.isEmpty(strVal))) {
-                message = tpl(messages.valueMustBeBoolean, {
-                    tableName: tableName,
-                    columnKey: columnKey
+        if (column.type === 'boolean') {
+            if (!(validator_1.default.isBoolean(strVal) || validator_1.default.isEmpty(strVal))) {
+                message = (0, tpl_1.default)(messages.valueMustBeBoolean, {
+                    tableName,
+                    columnKey,
                 });
-                validationErrors.push(new errors.ValidationError({
-                    message: message,
-                    context: tableName + '.' + columnKey
+                validationErrors.push(new errors_1.default.ValidationError({
+                    message,
+                    context: tableName + '.' + columnKey,
                 }));
             }
-
             // CASE: ensure we transform 0|1 to false|true
-            if (!validator.isEmpty(strVal)) {
+            if (!validator_1.default.isEmpty(strVal)) {
                 model.set(columnKey, !!model.get(columnKey));
             }
         }
-
         // TODO: check if mandatory values should be enforced
         if (model.get(columnKey) !== null && model.get(columnKey) !== undefined) {
             // check length
-            if (Object.prototype.hasOwnProperty.call(schema[tableName][columnKey], 'maxlength')) {
-                if (!validator.isLength(strVal, 0, schema[tableName][columnKey].maxlength)) {
-                    message = tpl(messages.valueExceedsMaxLength,
-                        {
-                            tableName: tableName,
-                            columnKey: columnKey,
-                            maxlength: schema[tableName][columnKey].maxlength
-                        });
-                    validationErrors.push(new errors.ValidationError({
-                        message: message,
-                        context: tableName + '.' + columnKey
-                    }));
-                }
-            }
-
-            // check validations objects
-            if (Object.prototype.hasOwnProperty.call(schema[tableName][columnKey], 'validations')) {
-                validationErrors = validationErrors.concat(validator.validate(strVal, columnKey, schema[tableName][columnKey].validations, tableName));
-            }
-
-            // check type
-            if (Object.prototype.hasOwnProperty.call(schema[tableName][columnKey], 'type')) {
-                if (schema[tableName][columnKey].type === 'integer' && !validator.isInt(strVal)) {
-                    message = tpl(messages.valueIsNotInteger, {
-                        tableName: tableName,
-                        columnKey: columnKey
+            if ('maxlength' in column && column.maxlength !== undefined) {
+                if (!validator_1.default.isLength(strVal, 0, column.maxlength)) {
+                    message = (0, tpl_1.default)(messages.valueExceedsMaxLength, {
+                        tableName,
+                        columnKey,
+                        maxlength: column.maxlength,
                     });
-                    validationErrors.push(new errors.ValidationError({
-                        message: message,
-                        context: tableName + '.' + columnKey
+                    validationErrors.push(new errors_1.default.ValidationError({
+                        message,
+                        context: tableName + '.' + columnKey,
                     }));
                 }
+            }
+            // check pattern
+            if ('pattern' in column &&
+                column.pattern !== undefined &&
+                !RegExp(column.pattern).test(strVal)) {
+                message = (0, tpl_1.default)(messages.valueDoesNotMatchPattern, {
+                    tableName,
+                    columnKey,
+                    pattern: column.pattern,
+                });
+                validationErrors.push(new errors_1.default.ValidationError({
+                    message,
+                    context: tableName + '.' + columnKey,
+                }));
+            }
+            // check validations objects
+            if (column.validations) {
+                validationErrors = validationErrors.concat(validator_1.default.validate(strVal, columnKey, column.validations, tableName));
+            }
+            // check type
+            if (column.type === 'integer' && !validator_1.default.isInt(strVal)) {
+                message = (0, tpl_1.default)(messages.valueIsNotInteger, {
+                    tableName,
+                    columnKey,
+                });
+                validationErrors.push(new errors_1.default.ValidationError({
+                    message,
+                    context: tableName + '.' + columnKey,
+                }));
             }
         }
     });
-
     if (validationErrors.length !== 0) {
-        return Promise.reject(validationErrors);
+        throw validationErrors;
     }
-
-    return Promise.resolve();
 }
-module.exports = validateSchema;

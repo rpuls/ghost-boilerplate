@@ -1,4 +1,7 @@
-const {createDropNullableMigration} = require('../../utils');
-
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+const utils_1 = require("../../utils");
 // We need to disable foreign key checks because if MySQL is missing the STRICT_TRANS_TABLES mode, we cannot drop nullable from a foreign key
-module.exports = createDropNullableMigration('comment_likes', 'member_id', {disableForeignKeyChecks: true});
+exports.default = (0, utils_1.createDropNullableMigration)('comment_likes', 'member_id', {
+    disableForeignKeyChecks: true,
+});

@@ -1,0 +1,5 @@
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+const utils_1 = require("../../utils");
+const addGiftColumn = (name, definition) => (0, utils_1.createAddColumnMigration)('gifts', name, definition, { algorithm: 'auto' });
+exports.default = (0, utils_1.combineNonTransactionalMigrations)(addGiftColumn('buyer_name', { type: 'string', maxlength: 191, nullable: true }), addGiftColumn('recipient_name', { type: 'string', maxlength: 191, nullable: true }), addGiftColumn('personal_message', { type: 'text', maxlength: 500, nullable: true }), (0, utils_1.createSetNullableMigration)('gifts', 'buyer_email'), (0, utils_1.createSetNullableMigration)('gifts', 'stripe_checkout_session_id'), (0, utils_1.createSetNullableMigration)('gifts', 'stripe_payment_intent_id'), (0, utils_1.createSetNullableMigration)('gifts', 'expires_at'), (0, utils_1.createSetNullableMigration)('gifts', 'purchased_at'), addGiftColumn('checkout_started_at', { type: 'dateTime', nullable: true }), (0, utils_1.createAddIndexMigration)('gifts', ['status', 'checkout_started_at']));

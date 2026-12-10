@@ -1,7 +1,17 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.ASSIGNABLE_ROLES = void 0;
 exports.checkUserPermissionsForRole = checkUserPermissionsForRole;
 exports.setIsRoles = setIsRoles;
+// Staff roles a user can be given. Owner is excluded: it is only ever moved by an
+// ownership transfer, never assigned. Integration roles are not staff roles.
+exports.ASSIGNABLE_ROLES = Object.freeze([
+    'Administrator',
+    'Super Editor',
+    'Editor',
+    'Author',
+    'Contributor',
+]);
 // check if the user has an assigned role
 // so that we can stop writing this everywhere:
 //_.some(loadedPermissions.user.roles, {name: 'Administrator'})
@@ -9,7 +19,7 @@ function checkUserPermissionsForRole(loadedPermissions, roleName) {
     if (!loadedPermissions?.user?.roles) {
         return false;
     }
-    return loadedPermissions.user.roles.some(role => role.name === roleName);
+    return loadedPermissions.user.roles.some((role) => role.name === roleName);
 }
 function setIsRoles(loadedPermissions) {
     // utility function to parse the permissions object and set up all the "is" variables.
@@ -20,7 +30,7 @@ function setIsRoles(loadedPermissions) {
         isAuthor: false,
         isContributor: false,
         isSuperEditor: false,
-        isEitherEditor: false
+        isEitherEditor: false,
     };
     if (!loadedPermissions?.user?.roles) {
         return resultsObject;

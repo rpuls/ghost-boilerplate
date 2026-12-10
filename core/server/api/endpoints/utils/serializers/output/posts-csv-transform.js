@@ -54,7 +54,7 @@ function createCSVTransform() {
                     fields = Object.keys(post);
                     const csv = papaparse.unparse({ fields, data: [post] }, {
                         header: true,
-                        escapeFormulae: true
+                        escapeFormulae: true,
                     });
                     callback(null, csv);
                     return;
@@ -62,7 +62,7 @@ function createCSVTransform() {
                 // Subsequent rows reuse the locked-in field list and skip the header.
                 const csv = papaparse.unparse({ fields, data: [post] }, {
                     header: false,
-                    escapeFormulae: true
+                    escapeFormulae: true,
                 });
                 // papaparse never prepends or appends a newline around its output,
                 // so we add exactly one CRLF to separate this row from the previous.
@@ -71,6 +71,6 @@ function createCSVTransform() {
             catch (err) {
                 callback(err instanceof Error ? err : new errors_1.InternalServerError({ message: String(err) }));
             }
-        }
+        },
     });
 }

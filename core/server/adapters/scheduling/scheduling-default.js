@@ -9,7 +9,7 @@ const logging_1 = __importDefault(require("@tryghost/logging"));
 const errors_1 = __importDefault(require("@tryghost/errors"));
 const request_1 = __importDefault(require("@tryghost/request"));
 const adapter_base_scheduling_1 = require("@tryghost/adapter-base-scheduling");
-const debug = (0, debug_1.default)("scheduling-default");
+const debug = (0, debug_1.default)('scheduling-default');
 class SchedulingDefault extends adapter_base_scheduling_1.SchedulingBase {
     // NOTE: How often should the scheduler wake up?
     runTimeoutInMs = 1000 * 60 * 5; // 5 minutes
@@ -29,11 +29,11 @@ class SchedulingDefault extends adapter_base_scheduling_1.SchedulingBase {
     // pulling `@tryghost/request`'s cacheable-lookup singleton — racy
     // under nock + shared workers — into the unit-test path.
     request = request_1.default;
-    _addJob(job) {
-        let timestamp = (0, moment_1.default)(job.time).valueOf();
+    schedule(job) {
+        const timestamp = (0, moment_1.default)(job.time).valueOf();
         let keys = [];
-        let sortedJobs = {};
-        let instantJob = {};
+        const sortedJobs = {};
+        const instantJob = {};
         let i = 0;
         // CASE: should have been already pinged or should be pinged soon
         if ((0, moment_1.default)(timestamp).diff((0, moment_1.default)(), 'minutes') < this.offsetInMinutes) {
@@ -55,7 +55,10 @@ class SchedulingDefault extends adapter_base_scheduling_1.SchedulingBase {
         }
         this.allJobs = sortedJobs;
     }
-    _deleteJob(job) {
+    unschedule(job, opts) {
+        if (opts?.bootstrap) {
+            return;
+        }
         const { url, time } = job;
         if (!time) {
             return;
@@ -71,13 +74,12 @@ class SchedulingDefault extends adapter_base_scheduling_1.SchedulingBase {
         const keys = Object.keys(jobs);
         const self = this; // eslint-disable-line @typescript-eslint/no-this-alias
         keys.forEach(function (timestamp) {
-            let timeout;
-            let diff = (0, moment_1.default)(Number(timestamp)).diff((0, moment_1.default)());
+            const diff = (0, moment_1.default)(Number(timestamp)).diff((0, moment_1.default)());
             // NOTE: awake a little before...
-            timeout = setTimeout(function () {
+            const timeout = setTimeout(function () {
                 clearTimeout(timeout);
                 (function retry() {
-                    let immediate = setImmediate(function () {
+                    const immediate = setImmediate(function () {
                         clearImmediate(immediate);
                         // CASE: It's not the time yet...
                         if ((0, moment_1.default)().diff((0, moment_1.default)(Number(timestamp))) <= self.beforePingInMs) {
@@ -111,17 +113,16 @@ class SchedulingDefault extends adapter_base_scheduling_1.SchedulingBase {
         debug('Ping url', url, (0, moment_1.default)().format('YYYY-MM-DD HH:mm:ss'), (0, moment_1.default)(time).format('YYYY-MM-DD HH:mm:ss'));
         const httpMethod = job.extra ? job.extra.httpMethod : 'PUT';
         const tries = job.tries || 0;
-        const requestTimeout = (job.extra && job.extra.timeoutInMS) ? job.extra.timeoutInMS : 1000 * 5;
+        const requestTimeout = job.extra && job.extra.timeoutInMS ? job.extra.timeoutInMS : 1000 * 5;
         const maxTries = 30;
-        // TODO: fix this typing once @tryghost/request has types
         const options = {
             timeout: {
-                request: requestTimeout
+                request: requestTimeout,
             },
             method: httpMethod,
             retry: {
-                limit: 0
-            }
+                limit: 0,
+            },
         };
         // CASE: If we detect to publish a post in the past (case blog is down), we add a force flag
         if ((0, moment_1.default)(time).isBefore((0, moment_1.default)())) {
@@ -147,13 +148,13 @@ class SchedulingDefault extends adapter_base_scheduling_1.SchedulingBase {
                 logging_1.default.error(new errors_1.default.InternalServerError({
                     err,
                     context: 'Retrying...',
-                    level: 'normal'
+                    level: 'normal',
                 }));
                 return;
             }
             logging_1.default.error(new errors_1.default.InternalServerError({
                 err,
-                level: 'critical'
+                level: 'critical',
             }));
         });
     }
@@ -184,14 +185,6 @@ class SchedulingDefault extends adapter_base_scheduling_1.SchedulingBase {
             }, this.runTimeoutInMs);
         };
         recursiveRun();
-    }
-    schedule(job) {
-        this._addJob(job);
-    }
-    unschedule(job, opts) {
-        if (!opts?.bootstrap) {
-            this._deleteJob(job);
-        }
     }
 }
 exports.default = SchedulingDefault;

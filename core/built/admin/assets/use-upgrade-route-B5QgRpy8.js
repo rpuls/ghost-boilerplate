@@ -1,0 +1,2 @@
+(function(){try{var e=typeof globalThis<`u`?globalThis:typeof window<`u`?window:typeof global<`u`?global:typeof self<`u`?self:{},t=new e.Error().stack;t&&(e._sentryDebugIds=e._sentryDebugIds||{},e._sentryDebugIds[t]=`497e13de-4562-4b74-9091-66a9122cb6ab`,e._sentryDebugIdIdentifier=`sentry-dbid-497e13de-4562-4b74-9091-66a9122cb6ab`)}catch{}})();import{o as e}from"./config-BM4CS7Go.js";import{n as t}from"./global-data-context-DEBn4F7a.js";function n(){let{config:n}=t();return e(n)}export{n as t};
+//# debugId=497e13de-4562-4b74-9091-66a9122cb6ab

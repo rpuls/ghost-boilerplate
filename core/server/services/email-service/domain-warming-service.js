@@ -1,10 +1,11 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.DomainWarmingService = void 0;
+const filters_1 = require("../../lib/filters");
 const DefaultWarmupOptions = {
     start: 200,
     end: 200000,
-    totalDays: 42
+    totalDays: 42,
 };
 class DomainWarmingService {
     #emailModel;
@@ -25,14 +26,15 @@ class DomainWarmingService {
     }
     async #getDaysSinceFirstEmail() {
         const res = await this.#emailModel.findPage({
-            filter: 'csd_email_count:-null',
+            filter: filters_1.builder.on('emails').ne('csd_email_count', null),
             order: 'created_at ASC',
-            limit: 1
+            limit: 1,
         });
         if (!res.data.length) {
             return 0;
         }
-        return Math.floor((Date.now() - new Date(res.data[0].get('created_at')).getTime()) / (1000 * 60 * 60 * 24));
+        return Math.floor((Date.now() - new Date(res.data[0].get('created_at')).getTime()) /
+            (1000 * 60 * 60 * 24));
     }
     /**
      * Get the maximum amount of emails that should be sent from the warming sending domain in today's newsletter

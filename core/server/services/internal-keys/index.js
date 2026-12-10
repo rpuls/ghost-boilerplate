@@ -1,22 +1,16 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-const auto_filling_map_1 = require("../../lib/auto-filling-map");
+const service_1 = require("#support/service");
+const collections_1 = require("#support/collections");
 // Each internal integration is seeded with a single API key whose type is
 // fixed by fixtures. Encoded here so callers don't have to know.
 const SLUG_KEY_TYPE = {
     'ghost-scheduler': 'admin',
-    'ghost-internal-frontend': 'content'
+    'ghost-internal-frontend': 'content',
 };
-// models/index.js is the Bookshelf model registry — a JS module without
-// TypeScript declarations. Use a typed require so we can call the model
-// method without polluting the file with `any`. The generic constrains
-// known internal slugs to their seeded type; arbitrary slugs accept any
-// type.
-const models = require('../../models');
-/**
- * Process-lifetime cache of internal-integration API keys, keyed by slug.
- * Rotation orchestration calls `.clear()` to invalidate after rotating the
- * underlying api_keys row.
- */
-const internalKeys = new auto_filling_map_1.AutoFillingMap(slug => models.Integration.getApiKeyBySlug(slug, SLUG_KEY_TYPE[slug]));
-exports.default = internalKeys;
+exports.default = (0, service_1.defineService)('Internal Keys', () => {
+    // The Bookshelf registry has no TypeScript declarations. Keep its typed
+    // boundary and acquisition here; constructing the map does not query keys.
+    const models = require('../../models');
+    return new collections_1.AutoFillingMap((slug) => models.Integration.getApiKeyBySlug(slug, SLUG_KEY_TYPE[slug]));
+});

@@ -1,5 +1,5 @@
 const cors = require('cors');
-const auth = require('../../../../services/auth');
+const auth = require('../../../../auth');
 const shared = require('../../../shared');
 
 /**
@@ -16,10 +16,10 @@ const shared = require('../../../shared');
  * @type {import('express').RequestHandler[]}
  */
 module.exports.authenticatePublic = [
-    shared.middleware.brute.contentApiKey,
-    auth.authenticate.authenticateContentApi,
-    auth.authorize.authorizeContentApi,
-    cors(),
-    shared.middleware.urlRedirects.adminSSLAndHostRedirect,
-    shared.middleware.prettyUrls
+  shared.middleware.rateLimiting.contentApiKey,
+  auth.authenticate.authenticateContentApi,
+  auth.authorize.authorizeContentApi,
+  cors(),
+  shared.middleware.urlRedirects.adminSSLAndHostRedirect,
+  shared.middleware.prettyUrls,
 ];
