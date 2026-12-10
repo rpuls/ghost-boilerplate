@@ -3,6 +3,7 @@
 const {StorageBase} = require('ghost-storage-base');
 const path = require('path');
 const debug = require('@tryghost/debug')('adapter');
+const logging = require('@tryghost/logging');
 const cloudinary = require('cloudinary').v2;
 const { CloudinaryAdapterError } = require('./errors');
 
@@ -86,9 +87,25 @@ class CloudinaryAdapter extends StorageBase {
     });
   }
 
+  // New uploads get absolute Cloudinary URLs and never reach this middleware.
+  // Images uploaded before Cloudinary was enabled keep their /content/images/
+  // URLs, so serve those from local storage as Ghost would without this adapter.
   serve() {
+    let serveLocal;
+    try {
+      const local = require('../../../../core/server/adapters/storage/LocalImagesStorage');
+      const LocalImagesStorage = local.default || local;
+      serveLocal = new LocalImagesStorage().serve();
+    } catch (err) {
+      debug('serve:local storage unavailable', err);
+      logging.warn('cloudinary-storage: images uploaded before Cloudinary was enabled cannot be served');
+    }
+
     return (req, res, next) => {
-      next();
+      if (!serveLocal) {
+        return next();
+      }
+      return serveLocal(req, res, next);
     };
   }
 

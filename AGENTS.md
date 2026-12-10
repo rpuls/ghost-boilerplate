@@ -24,6 +24,11 @@ Keep local changes out of package-owned core files whenever possible.
   `npm run postinstall && npm run start` command must remain valid.
 - With `CLOUDINARY_URL`, images use `cloudinary-storage`; media and files remain
   on Ghost's local adapters. Without it, Ghost uses its upstream local storage.
+- Images uploaded before Cloudinary was enabled keep `/content/images/` URLs.
+  The adapter's `serve()` hands those to Ghost's `LocalImagesStorage`
+  (`core/server/adapters/storage/LocalImagesStorage.js`, whose export shape
+  differs between versions), so enabling Cloudinary on an existing site does
+  not break old posts. Recheck that path when upgrading Ghost.
 - Railway logging remains stdout-only through generated production config.
 
 Do not overwrite user content, database exports, `.env`, or generated
