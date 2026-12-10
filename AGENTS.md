@@ -112,7 +112,8 @@ Do not overwrite user content, database exports, `.env`, or generated
      and wired; a load error means it is broken.
    - Ghost writes a pre-migration JSON backup to `content/data/` when it
      migrates. Delete only the backup and images your test created.
-   - Prefer a disposable MySQL 8 instance because Railway production uses MySQL.
+   - Prefer a disposable MySQL instance because Railway production uses MySQL
+  (the template's database service runs `mysql:9`).
      A development SQLite boot is a useful fallback but does not replace the
      final Railway/MySQL staging check.
    - If Docker is available, use a uniquely named temporary container and remove
@@ -154,8 +155,11 @@ Do not overwrite user content, database exports, `.env`, or generated
 - `patches/juice@11.1.1.patch` fails `git diff --check` with trailing
   whitespace. It is verbatim from the artifact; leave it.
 - In a local test with `PUBLIC_URL=http://localhost:...`, 6.82 logs a non-fatal
-  `IMAGE_SIZE_URL` error while sizing the default favicon. On staging, confirm it
-  does not appear with a public domain.
+  `IMAGE_SIZE_URL` error while sizing the default favicon. It does not appear on
+  Railway with a public domain.
+- The 6.54 to 6.82 upgrade was tested on Railway with MySQL 9 (`mysql:9`): the
+  migrations, a seeded owner, post and image, and publishing from the new
+  editor all passed.
 
 ## Known 6.47 to 6.54 notes
 
