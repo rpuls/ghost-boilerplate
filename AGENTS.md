@@ -15,11 +15,18 @@ Keep local changes out of package-owned core files whenever possible.
 - `script/create-config.js` generates `config.production.json` from Railway
   environment variables immediately before every production start.
 - `script/postinstall.js` verifies the bootstrap files and generates config.
+- `script/persist-themes.js` runs before every start, after `create-config.js`.
+  With a Railway volume (`RAILWAY_VOLUME_MOUNT_PATH`), it links
+  `content/themes` to a hidden `.themes` folder on the volume, so themes
+  uploaded in Ghost Admin survive redeploys, and refreshes the bundled themes
+  there from the build. If the active theme is missing, it switches the site
+  to `source` (or `casper`) and logs a warning instead of letting every page
+  return 500. It never stops Ghost from starting.
 - `content/adapters/storage/cloudinary-storage/` is the custom image adapter.
 - `railway.json`, `.env.example`, `.gitignore`, `README.md`, `docs/`, and this
   file are boilerplate-owned rather than Ghost-package-owned.
-- `package.json` adds the `config:create`, `postinstall`, `prestart`, and `start`
-  scripts plus the `cloudinary` and `dotenv` dependencies.
+- `package.json` adds the `config:create`, `postinstall`, `prestart` (which
+  runs `create-config.js` and then `persist-themes.js`), and `start` scripts plus the `cloudinary` and `dotenv` dependencies.
 - `npm start` and the legacy
   `npm run postinstall && npm run start` command must remain valid.
 - With `CLOUDINARY_URL`, images use `cloudinary-storage`; media and files remain
@@ -67,7 +74,7 @@ Do not overwrite user content, database exports, `.env`, or generated
 
 6. Reapply the package customization:
 
-   - Add `config:create`, `postinstall`, `prestart`, and `start` under the one
+   - Add `config:create`, `postinstall`, `prestart` (both scripts), and `start` under the one
      canonical `scripts` object in `package.json`. Some Ghost packages contain an
      empty `scripts` object near the end; do not create a duplicate JSON key.
    - Add `cloudinary` and `dotenv` to `dependencies`, in alphabetical position.
