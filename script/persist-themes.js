@@ -44,22 +44,23 @@ function persistThemes() {
     fs.rmSync(target, {recursive: true, force: true});
     fs.cpSync(path.join(themesDir, entry.name), target, {recursive: true});
   }
-  // Make the link first and swap it in only once it exists, so a failure
-  // leaves the bundled themes folder in place.
+  // The bundled themes are now copied to the volume. Make the link first, then
+  // replace the folder with it. The folder comes from the image, and overlay
+  // filesystems refuse to rename it (EXDEV), so it is deleted, not renamed.
+  // If the swap fails, the themes are copied back so Ghost still has them.
   const link = `${themesDir}.link`;
-  const bundled = `${themesDir}.bundled`;
   fs.rmSync(link, {force: true});
   fs.symlinkSync(store, link, 'dir');
-  fs.rmSync(bundled, {recursive: true, force: true});
-  fs.renameSync(themesDir, bundled);
   try {
+    fs.rmSync(themesDir, {recursive: true, force: true});
     fs.renameSync(link, themesDir);
   } catch (err) {
-    fs.renameSync(bundled, themesDir);
     fs.rmSync(link, {force: true});
+    if (!fs.existsSync(themesDir)) {
+      fs.cpSync(store, themesDir, {recursive: true});
+    }
     throw err;
   }
-  fs.rmSync(bundled, {recursive: true, force: true});
 
   const kept = fs.readdirSync(store, {withFileTypes: true}).filter((entry) => entry.isDirectory()).map((entry) => entry.name);
   log(`themes are kept on the volume (${store}): ${kept.join(', ')}`);
@@ -69,7 +70,9 @@ const themeExists = (name) => fs.existsSync(path.join(themesDir, name, 'package.
 
 async function ensureActiveTheme() {
   const {database} = JSON.parse(fs.readFileSync(configPath, 'utf8'));
-  const knex = require('knex')({...database, pool: {min: 0, max: 1}, acquireConnectionTimeout: 15000});
+  // Ghost's config says "mysql", but the driver Ghost ships is mysql2.
+  const client = database.client === 'mysql' ? 'mysql2' : database.client;
+  const knex = require('knex')({...database, client, pool: {min: 0, max: 1}, acquireConnectionTimeout: 15000});
   try {
     // A fresh database has no settings yet; Ghost creates them with a bundled theme.
     if (!(await knex.schema.hasTable('settings'))) {
