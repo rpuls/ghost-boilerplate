@@ -5,12 +5,14 @@
 //
 // 1. Keep uploaded themes across redeploys. Railway rebuilds the container on
 //    every deploy, and only the volume survives. When a volume is attached,
-//    content/themes becomes a link to a hidden .themes folder on it. Themes
+//    content/themes becomes a link to a folder on it. Themes
 //    bundled with this build (casper, source) are copied there first, so they
-//    still update with Ghost. Hidden folders are not served publicly.
+//    still update with Ghost. The volume is served publicly, so the folder's
+//    name is random.
 // 2. Never serve a 500 because the active theme is missing. If it is, switch
 //    the site to a bundled theme and say so in the log.
 
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 
@@ -21,18 +23,38 @@ const FALLBACK_THEMES = ['source', 'casper'];
 
 const log = (message) => console.log(`persist-themes: ${message}`);
 
+// The volume is served as /content/images/, so the theme folder gets a random
+// name nobody can guess; Ghost does not list folders. Earlier versions used
+// ".themes", which is renamed on the same volume.
+function themeStore(volume) {
+  const existing = fs.readdirSync(volume).find((name) => /^\.themes-[0-9a-f]{32}$/.test(name));
+  if (existing) {
+    return path.join(volume, existing);
+  }
+  const store = path.join(volume, `.themes-${crypto.randomBytes(16).toString('hex')}`);
+  const legacy = path.join(volume, '.themes');
+  if (fs.existsSync(legacy)) {
+    fs.renameSync(legacy, store);
+  }
+  return store;
+}
+
 function persistThemes() {
   const volume = process.env.RAILWAY_VOLUME_MOUNT_PATH;
   if (!volume) {
     log('no Railway volume, so uploaded themes last until the next deploy');
     return;
   }
-  const store = path.join(volume, '.themes');
+  const store = themeStore(volume);
 
   // A restart without a redeploy keeps the container, and the link with it.
   if (fs.lstatSync(themesDir).isSymbolicLink()) {
-    log(`themes already kept on the volume (${store})`);
-    return;
+    if (fs.readlinkSync(themesDir) === store) {
+      log('themes already kept on the volume');
+      return;
+    }
+    fs.rmSync(themesDir, {force: true});
+    fs.mkdirSync(themesDir);
   }
 
   fs.mkdirSync(store, {recursive: true});
@@ -63,7 +85,7 @@ function persistThemes() {
   }
 
   const kept = fs.readdirSync(store, {withFileTypes: true}).filter((entry) => entry.isDirectory()).map((entry) => entry.name);
-  log(`themes are kept on the volume (${store}): ${kept.join(', ')}`);
+  log(`themes are kept on the volume: ${kept.join(', ')}`);
 }
 
 const themeExists = (name) => fs.existsSync(path.join(themesDir, name, 'package.json'));

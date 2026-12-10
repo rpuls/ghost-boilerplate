@@ -17,11 +17,13 @@ Keep local changes out of package-owned core files whenever possible.
 - `script/postinstall.js` verifies the bootstrap files and generates config.
 - `script/persist-themes.js` runs before every start, after `create-config.js`.
   With a Railway volume (`RAILWAY_VOLUME_MOUNT_PATH`), it links
-  `content/themes` to a hidden `.themes` folder on the volume, so themes
+  `content/themes` to a `.themes-<random>` folder on the volume, so themes
   uploaded in Ghost Admin survive redeploys, and refreshes the bundled themes
   there from the build. If the active theme is missing, it switches the site
   to `source` (or `casper`) and logs a warning instead of letting every page
-  return 500. It never stops Ghost from starting.
+  return 500. It never stops Ghost from starting. The volume is served as
+  `/content/images/`, and Ghost serves dot-folders there, so the folder name
+  is random rather than hidden.
 - `content/adapters/storage/cloudinary-storage/` is the custom image adapter.
 - `railway.json`, `.env.example`, `.gitignore`, `README.md`, `docs/`, and this
   file are boilerplate-owned rather than Ghost-package-owned.
